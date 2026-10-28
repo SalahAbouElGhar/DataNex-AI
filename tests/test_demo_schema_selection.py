@@ -1,0 +1,256 @@
+
+import pytest
+import ai.ai_engine as ai_engine
+from ai.ai_engine import select_demo_schema, get_active_schema
+from core.config import DEMO_SCHEMAS
+from core.column_aliases import get_column_aliases
+from reasoning.sql_reasoning import (
+    build_query_plan,
+    parse_multi_table_schema,
+)
+from compiler.query_ast import build_ast
+from compiler.ast_compiler import compile_sql_ast
+@pytest.mark.parametrize(
+    ("prompt", "expected_schema"),
+    [
+        ("sales revenue report", "sales_demo"),
+        ("production report", "production_demo"),
+        ("salary report", "hr_demo"),
+        ("employee salary report", "hr_demo"),
+        ("تقرير الرواتب", "hr_demo"),
+    ],
+)
+def test_select_demo_schema_by_domain(prompt, expected_schema):
+    assert select_demo_schema(prompt) == expected_schema
+
+
+def test_selected_demo_schema_exists():
+    for schema_name in (
+        "sales_demo",
+        "production_demo",
+        "hr_demo",
+    ):
+        assert schema_name in DEMO_SCHEMAS
+        assert DEMO_SCHEMAS[schema_name]["schema"].strip()
+
+
+def test_user_schema_takes_priority_over_demo_schema():
+    user_schema = """
+table client_employees
+columns
+emp_no
+emp_name
+monthly_salary
+"""
+
+    session = {
+        "user_schema": user_schema,
+    }
+
+    active_schema = get_active_schema(
+        session,
+        "salary report",
+    )
+
+    assert active_schema == user_schema
+
+def test_generic_prompt_uses_default_demo_schema_when_fallback_enabled(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        ai_engine,
+        "ENABLE_DEMO_SCHEMA_FALLBACK",
+        True,
+    )
+    monkeypatch.setattr(
+        ai_engine,
+        "DEFAULT_DEMO_SCHEMA",
+        "sales_demo",
+    )
+
+    assert ai_engine.select_demo_schema("show records") == "sales_demo"
+
+
+def test_generic_prompt_returns_none_when_fallback_disabled(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        ai_engine,
+        "ENABLE_DEMO_SCHEMA_FALLBACK",
+        False,
+    )
+
+    assert ai_engine.select_demo_schema("show records") is None
+
+def test_hr_column_aliases_are_loaded_from_central_library():
+    aliases = get_column_aliases(
+        domain_name="hr",
+        columns=[
+            "employee_id",
+            "employee_name",
+            "department_id",
+            "department_name",
+            "salary",
+            "hire_date",
+            "employment_status",
+        ],
+    )
+
+    assert "رقم الموظف" in aliases["employee_id"]
+    assert "اسم الموظف" in aliases["employee_name"]
+    assert "اسم القسم" in aliases["department_name"]
+    assert "الراتب" in aliases["salary"]
+    assert "تاريخ التعيين" in aliases["hire_date"]
+
+    assert set(aliases) == {
+        "employee_id",
+        "employee_name",
+        "department_id",
+        "department_name",
+        "salary",
+        "hire_date",
+        "employment_status",
+    }
+
+def test_hr_alias_comparison_works_through_query_plan():
+    schema = parse_multi_table_schema(
+        DEMO_SCHEMAS["hr_demo"]["schema"]
+    )
+
+    query_plan = build_query_plan(
+        "الراتب أكبر من 10000",
+        schema,
+    )
+
+    assert {
+        "type": "comparison",
+        "column": "salary",
+        "operator": ">",
+        "value": 10000,
+    } in query_plan["conditions"]
+
+
+def test_sales_alias_comparison_works_through_query_plan():
+    schema = parse_multi_table_schema(
+        DEMO_SCHEMAS["sales_demo"]["schema"]
+    )
+
+    query_plan = build_query_plan(
+        "sales قيمة المبيعات أكبر من 10000",
+        schema,
+    )
+
+    assert {
+        "type": "comparison",
+        "column": "sales_amount",
+        "operator": ">",
+        "value": 10000,
+    } in query_plan["conditions"]
+
+
+def test_production_alias_comparison_works_through_query_plan():
+    schema = parse_multi_table_schema(
+        DEMO_SCHEMAS["production_demo"]["schema"]
+    )
+
+    query_plan = build_query_plan(
+        "production الكمية أكبر من 1000",
+        schema,
+    )
+
+    assert {
+        "type": "comparison",
+        "column": "qty",
+        "operator": ">",
+        "value": 1000,
+    } in query_plan["conditions"]
+
+
+def test_sales_query_plan_uses_measure_from_active_schema():
+    schema = parse_multi_table_schema(
+        DEMO_SCHEMAS["sales_demo"]["schema"]
+    )
+
+    query_plan = build_query_plan(
+        "sales report",
+        schema,
+    )
+
+    assert "sales_amount" in query_plan["measures"]
+    assert "sales_amt" not in query_plan["measures"]
+
+
+def test_production_query_plan_uses_measure_from_active_schema():
+    schema = parse_multi_table_schema(
+        DEMO_SCHEMAS["production_demo"]["schema"]
+    )
+
+    query_plan = build_query_plan(
+        "production report",
+        schema,
+    )
+
+    assert "qty" in query_plan["measures"]
+
+
+def test_hr_query_plan_uses_measure_from_active_schema():
+    schema = parse_multi_table_schema(
+        DEMO_SCHEMAS["hr_demo"]["schema"]
+    )
+
+    query_plan = build_query_plan(
+        "salary report",
+        schema,
+    )
+
+    assert "salary" in query_plan["measures"]
+
+
+
+def compile_demo_sql(prompt, demo_name):
+    schema = parse_multi_table_schema(
+        DEMO_SCHEMAS[demo_name]["schema"]
+    )
+
+    query_plan = build_query_plan(prompt, schema)
+
+    ast = build_ast(query_plan)
+
+    sql = compile_sql_ast(
+        ast,
+        query_plan["schema"],
+        query_plan["alias_map"],
+    )
+
+    return query_plan, ast, sql
+
+def test_sales_demo_sql_uses_actual_sales_column():
+    query_plan, ast, sql = compile_demo_sql(
+        "sales report",
+        "sales_demo",
+    )
+
+    assert "sales_amount" in query_plan["measures"]
+    assert "sales_amount" in sql
+    assert "sales_amt" not in sql
+
+
+def test_production_demo_sql_uses_actual_quantity_column():
+    query_plan, ast, sql = compile_demo_sql(
+        "production report",
+        "production_demo",
+    )
+
+    assert "qty" in query_plan["measures"]
+    assert "qty" in sql
+
+
+def test_hr_demo_sql_uses_actual_salary_column():
+    query_plan, ast, sql = compile_demo_sql(
+        "salary report",
+        "hr_demo",
+    )
+
+    assert "salary" in query_plan["measures"]
+    assert "salary" in sql
+    assert "sales_amt" not in sql

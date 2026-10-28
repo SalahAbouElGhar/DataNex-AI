@@ -1,5 +1,8 @@
 import os
 from dotenv import load_dotenv
+import re
+
+from core.language_rules import LIMIT_WORDS
 #-------------------------------------------------
 # ENVIRONMENT
 #-------------------------------------------------
@@ -73,26 +76,115 @@ RELATIONSHIP_HINTS = {}
 #------------------------------------------------------
 # SQL
 #------------------------------------------------------
+
 AGGREGATION_KEYWORDS = {
-    "SUM": ["total" , "sum" ],
-    "AVG": ["average" , "avg"],
-    "MAX": ["maximum" , "max" , "highest" ],
-    "MIN": [ "minimum" , "min" ,"lowest" ],
-    "COUNT": ["count" ,"number of" , "how many" ]
+    "SUM": [
+        "total",
+        "sum",
+        "إجمالي",
+        "اجمالي",
+        "مجموع",
+        "إجمالى",
+        "إجمالي الإنتاج",
+    ],
+    "AVG": [
+        "average",
+        "avg",
+        "متوسط",
+        "المتوسط",
+        "معدل",
+    ],
+    "MAX": [
+        "maximum",
+        "max",
+        "highest",
+        "أعلى",
+        "الأعلى",
+        "أكبر",
+        "الأكبر",
+        "أقصى",
+    ],
+    "MIN": [
+        "minimum",
+        "min",
+        "lowest",
+        "أقل",
+        "الأقل",
+        "أصغر",
+        "الأصغر",
+        "أدنى",
+    ],
+    "COUNT": [
+        "count",
+        "number of",
+        "how many",
+        "عدد",
+        "كم",
+        "كمية",
+    ],
 }
+
 #------------------------------------------------------
-LIMIT_PATTERNS = {
-    "top_n": r"top\s+(\d+)",
-    "latest_n": r"latest\s+(\d+)",
-    "bottom_n": r"bottom\s+(\d+)",
-    "first_n": r"first\s+(\d+)"
-}
+DEFAULT_RAW_LIMIT = 100
+# Build limit patterns from centralized language rules.
+LIMIT_PATTERNS = {}
+
+for limit_type, words in LIMIT_WORDS.items():
+    alternatives = "|".join(
+        re.escape(word)
+        for word in sorted(
+            words,
+            key=len,
+            reverse=True,
+        )
+    )
+
+    LIMIT_PATTERNS[limit_type] = (
+        rf"(?<!\w)(?:{alternatives})\s+(\d+)(?!\d)"
+    )
 #------------------------------------------------------
+
 BUSINESS_TERMS = {
-    "factory": ["factory", "factories", "fact", "fac"],
-    "product": ["product", "products", "prod", "item"],
-    "customer": ["customer", "customers", "cust", "client"]
+    "factory": [
+        "factory", "factories", "fact", "fac",
+        "مصنع", "مصانع", "المصنع", "المصانع"
+    ],
+    "product": [
+        "product", "products", "prod", "item",
+        "منتج", "منتجات", "المنتج", "المنتجات"
+    ],
+    "customer": [
+        "customer", "customers", "cust", "client",
+        "عميل", "عملاء", "العميل", "العملاء"
+    ],
+        "employee": [
+        "employee",
+        "employees",
+        "staff",
+        "personnel",
+        "موظف",
+        "موظفة",
+        "الموظف",
+        "الموظفين",
+        "الموظفون",
+        "العامل",
+        "العاملين",
+    ],
+
+    "department": [
+        "department",
+        "departments",
+        "dept",
+        "section",
+        "قسم",
+        "القسم",
+        "الأقسام",
+        "ادارة",
+        "إدارة",
+        "الإدارة",
+    ],
 }
+
 # ======================================================
 # BUSINESS KNOWLEDGE BASE
 #
@@ -137,7 +229,11 @@ DOMAINS = {
             "sales",
             "sale",
             "revenue",
-            "income"
+            "income",
+            "المبيعات",
+            "البيع",
+            "الإيرادات",
+            "الدخل"
         ],
 
         # -------------------------
@@ -236,11 +332,18 @@ DOMAINS = {
         # DOMAIN DETECTION
         # -------------------------
 
+
         "keywords": [
             "production",
             "produce",
-            "manufacturing"
+            "manufacturing",
+            "إنتاج",
+            "الإنتاج",
+            "إنتاجية",
+            "تصنيع",
+            "التصنيع"
         ],
+
 
         # -------------------------
         # BUSINESS KNOWLEDGE
@@ -327,7 +430,86 @@ DOMAINS = {
         # -------------------------
 
         "demo_schema": "production_demo"
-    }
+    },
+
+    "hr": {
+
+        "keywords": [
+            "human resources",
+            "employee",
+            "employees",
+            "personnel",
+            "payroll",
+            "staff",
+            "salary",
+            "salaries",
+            "human resource management",
+            "موارد بشرية",
+            "الموارد البشرية",
+            "موظف",
+            "موظفين",
+            "الموظفين",
+            "شؤون الأفراد",
+            "شؤون العاملين",
+            "الرواتب",
+            "المرتبات",
+            "الراتب",
+            "الأجور",
+        ],
+
+        "entities": {
+            "employee": [
+                "employee_tbl",
+            ],
+            "department": [
+                "department_tbl",
+                "employee_tbl",
+            ],
+        },
+
+        "semantic_entities": {
+            "employee": "employee_id",
+            "department": "department_id",
+        },
+
+        "display_entities": {
+            "employee": "employee_name",
+            "department": "department_name",
+        },
+
+        "measures": {
+            "salary": "salary",
+        },
+
+        "measure_synonyms": {
+            "salary": [
+                "salary",
+                "salaries",
+                "pay",
+                "compensation",
+                "wages",
+                "الراتب",
+                "الرواتب",
+                "الأجر",
+                "الأجور",
+            ],
+        },
+
+        "tables": [
+            "employee_tbl",
+            "department_tbl",
+        ],
+
+        "default_measure": "salary",
+        "default_date_column": "hire_date",
+
+        "default_dimensions": [
+            "department",
+        ],
+
+        "demo_schema": "hr_demo",
+    },
+
 }
 #---------------------------------------------------
 # DEMO SCHEMAS
@@ -373,7 +555,27 @@ columns
 prod_id
 prod_name
 """
-    }
+    },
+
+    "hr_demo": {
+        "description": "Demo schema for human resources reporting",
+        "schema": """
+table employee_tbl
+columns
+employee_id
+employee_name
+department_id
+salary
+hire_date
+employment_status
+
+table department_tbl
+columns
+department_id
+department_name
+"""
+    },
+
 
 }
 

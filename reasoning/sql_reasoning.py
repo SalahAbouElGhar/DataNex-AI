@@ -5,11 +5,18 @@ from core.config import (
     MEASURE_KEYWORDS,
     DATE_COLUMN_KEYWORDS,
     LIMIT_PATTERNS,
+    DEFAULT_RAW_LIMIT,
     RELATIONSHIP_SUFFIXES,
     RELATIONSHIP_HINTS,
     DISPLAY_KEYWORDS,
     DOMAINS
 )
+from core.language_rules import (
+    CONDITION_WORDS,
+    COMPARISON_WORDS,
+    LIMIT_WORDS,
+)
+
 from schema.schema_utils import (
     get_columns_for_tables,
     is_relationship_column,
@@ -27,9 +34,11 @@ from reasoning.business_reasoning import(build_business_decision)
 from context.reasoning_context import (
     prepare_reasoning_context
 )
-
+from core.comparison_patterns import COMPARISON_PATTERNS
 from pprint import pprint
 
+from core.date_rules import DATE_RULES
+from core.column_aliases import get_column_aliases
 # ==========================================================
 # Debug Flags
 # ==========================================================
@@ -579,182 +588,67 @@ def resolve_grouping_dimensions(
     return dimensions
 
 #--------------------------------------------------------------
+
 def resolve_ranking_strategy(prompt):
 
-    prompt = prompt.lower()
+    prompt = prompt.casefold()
 
-    # -------------------------
-    # HIGHEST
-    # -------------------------
-
-    if "highest" in prompt:
-
+    # HIGHEST retains its existing single-result behavior.
+    if re.search(r"(?<!\w)highest(?!\w)", prompt):
         return {
             "type": "top_n",
-            "limit": 1
+            "limit": 1,
         }
 
-    # -------------------------
-    # TOP N
-    # -------------------------
+    # Match ranking terms with an explicit count.
+    for ranking_type, aliases in LIMIT_WORDS.items():
 
-    if "top" in prompt:
+        sorted_aliases = sorted(
+            aliases,
+            key=len,
+            reverse=True,
+        )
 
-        words = prompt.split()
+        for alias in sorted_aliases:
 
-        for i, word in enumerate(words):
+            pattern = (
+                rf"(?<!\w){re.escape(alias.casefold())}"
+                rf"(?!\w)\s+(\d+)(?!\d)"
+            )
 
-            if word == "top":
+            match = re.search(pattern, prompt)
 
-                if (
-                    i + 1 < len(words)
-                    and words[i + 1].isdigit()
-                ):
-
-                    return {
-                        "type": "top_n",
-                        "limit": int(
-                            words[i + 1]
-                        )
-                    }
-
+            if match:
                 return {
-                    "type": "top_n",
-                    "limit": 10
+                    "type": ranking_type,
+                    "limit": int(match.group(1)),
                 }
 
-    # -------------------------
-    # BOTTOM N
-    # -------------------------
+    # Preserve the existing English defaults when no count is given.
+    for ranking_type in (
+        "top_n",
+        "bottom_n",
+        "latest_n",
+        "first_n",
+    ):
 
-    if "bottom" in prompt:
+        for alias in LIMIT_WORDS[ranking_type]:
 
-        words = prompt.split()
+            if not alias.isascii():
+                continue
 
-        for i, word in enumerate(words):
+            pattern = (
+                rf"(?<!\w){re.escape(alias.casefold())}(?!\w)"
+            )
 
-            if word == "bottom":
-
-                if (
-                    i + 1 < len(words)
-                    and words[i + 1].isdigit()
-                ):
-
-                    return {
-                        "type": "bottom_n",
-                        "limit": int(
-                            words[i + 1]
-                        )
-                    }
-
+            if re.search(pattern, prompt):
                 return {
-                    "type": "bottom_n",
-                    "limit": 10
-                }
-
-    # -------------------------
-    # LATEST N
-    # -------------------------
-
-    if "latest" in prompt:
-
-        words = prompt.split()
-
-        for i, word in enumerate(words):
-
-            if word == "latest":
-
-                if (
-                    i + 1 < len(words)
-                    and words[i + 1].isdigit()
-                ):
-
-                    return {
-                        "type": "latest_n",
-                        "limit": int(
-                            words[i + 1]
-                        )
-                    }
-
-                return {
-                    "type": "latest_n",
-                    "limit": 10
-                }
-
-    # -------------------------
-    # FIRST N
-    # -------------------------
-
-    if "first" in prompt:
-
-        words = prompt.split()
-
-        for i, word in enumerate(words):
-
-            if word == "first":
-
-                if (
-                    i + 1 < len(words)
-                    and words[i + 1].isdigit()
-                ):
-
-                    return {
-                        "type": "first_n",
-                        "limit": int(
-                            words[i + 1]
-                        )
-                    }
-
-                return {
-                    "type": "first_n",
-                    "limit": 10
+                    "type": ranking_type,
+                    "limit": 10,
                 }
 
     return None
 
-#def detect_intent(
-#    prompt,
-#    aggregation_function,
-#    group_dimensions,
-#    ranking_strategy
-#):
-#
-#    prompt_lower = prompt.lower()
-#
-#    # -------------------
-#    # REPORT
-#    # -------------------
-#
-#    if (
-#        group_dimensions
-#        or "report" in prompt_lower
-#        or "by" in prompt_lower
-#    ):
-#        intent = "report"
-#
-#    # -------------------
-#    # KPI
-#    # -------------------
-#
-#    elif aggregation_function:
-#        intent = "kpi"
-#
-#    # -------------------
-#    # RAW
-#    # -------------------
-#
-#    else:
-#        intent = "raw"
-#
-#    # -------------------
-#    # RANKING
-#    # -------------------
-#
-#    if ranking_strategy and intent == "raw":
-#        intent = "report"
-#
-#    return intent
-#
 def detect_intent(
     prompt,
     aggregation_function,
@@ -877,81 +771,37 @@ def resolve_count_target(prompt, semantic_targets):
 
 # ----- Time -----
 
+
 def resolve_time_filter(prompt: str):
+    prompt = prompt.casefold()
 
-    prompt = prompt.lower()
+    # Match longer phrases before shorter ones.
+    rules = sorted(
+        DATE_RULES,
+        key=lambda rule: max(
+            len(phrase) for phrase in rule["phrases"]
+        ),
+        reverse=True,
+    )
 
-    # -------------------------
-    # TODAY
-    # -------------------------
+    for rule in rules:
+        for phrase in rule["phrases"]:
+            pattern = (
+                rf"(?<!\w){re.escape(phrase.casefold())}(?!\w)"
+            )
 
-    if "today" in prompt:
+            if re.search(pattern, prompt):
+                result = {
+                    "type": "relative_period",
+                    "period": rule["period"],
+                    "offset": rule["offset"],
+                }
 
-        return {
-            "type": "relative_period",
-            "period": "day",
-            "offset": 0
-        }
+                if "range_type" in rule:
+                    result["range_type"] = rule["range_type"]
 
-    # -------------------------
-    # THIS MONTH
-    # -------------------------
+                return result
 
-    if "this month" in prompt:
-
-        return {
-            "type": "relative_period",
-            "period": "month",
-            "offset": 0
-        }
-
-    # -------------------------
-    # THIS YEAR
-    # -------------------------
-
-    if "this year" in prompt:
-
-        return {
-            "type": "relative_period",
-            "period": "year",
-            "offset": 0
-        }
-
-    # -------------------------
-    # YESTERDAY
-    # -------------------------
-
-    if "yesterday" in prompt:
-
-        return {
-            "type": "relative_period",
-            "period": "day",
-            "offset": -1
-        }
-
-    # -------------------------
-    # LAST MONTH
-    # -------------------------
-
-    if "last month" in prompt:
-
-        return {
-            "type": "relative_period",
-            "period": "month",
-            "offset": -1
-        }
-
-    # -------------------------
-    # LAST YEAR
-    # -------------------------
-
-    if "last year" in prompt:
-
-        return {
-            "type": "relative_period",
-            "period": "year",
-            "offset": -1
-        }
     return None
 
 # ----- Limit -----
@@ -1016,28 +866,349 @@ def resolve_ranking_dimensions(
                     ranking_dimensions.append(col)
 
     return ranking_dimensions
-
 #----------------------------------------------------------------------
 
+def resolve_where_conditions(prompt, columns, domain_name=None):
+    """
+    Extract simple numeric comparison conditions for WHERE.
+    Supports symbolic, English, and Arabic comparisons.
+    """
+
+    conditions = []
+
+    alias_domain = (
+        None
+        if domain_name in (None, "generic")
+        else domain_name
+    )
+
+    column_aliases = get_column_aliases(
+        domain_name=alias_domain,
+        columns=columns,
+    )
+
+    # Symbolic comparisons: qty > 1000
+    symbol_pattern = re.compile(
+        r"\b([a-zA-Z_]\w*)\s*"
+        r"(>=|<=|<>|!=|=|>|<)\s*"
+        r"(-?\d+(?:\.\d+)?)"
+    )
+
+    prompt_lower = prompt.lower()
+
+    # Extract symbolic comparisons.
+    for match in symbol_pattern.finditer(prompt_lower):
+        column, operator, value = match.groups()
+
+        # Ignore comparisons that belong to aggregate expressions.
+        prefix = prompt_lower[:match.start()]
+        if re.search(r"\b(?:sum|avg|count|min|max)\s*\([^)]*$", prefix):
+            continue
+
+        if column not in columns:
+            continue
+
+        parsed_value = float(value) if "." in value else int(value)
+
+        conditions.append({
+            "type": "comparison",
+            "column": column,
+            "operator": operator,
+            "value": parsed_value,
+        })
+
+    # Extract phrase-based comparisons when the column name is present.
+    for column in columns:
+        escaped_column = re.escape(column)
+
+        #for phrase, operator in phrase_patterns:
+        for phrase, operator in COMPARISON_PATTERNS:
+            pattern = re.compile(
+                rf"{escaped_column}\s+{phrase}\s*(-?\d+(?:\.\d+)?)",
+                re.IGNORECASE,
+            )
+
+            for match in pattern.finditer(prompt):
+                value = match.group(1)
+                parsed_value = float(value) if "." in value else int(value)
+
+                conditions.append({
+                    "type": "comparison",
+                    "column": column,
+                    "operator": operator,
+                    "value": parsed_value,
+                })
+
+    # Extract Arabic comparisons using column aliases.
+    for column, aliases in column_aliases.items():
+        if column not in columns:
+            continue
+
+        for alias in aliases:
+            escaped_alias = re.escape(alias)
+
+            #for phrase, operator in phrase_patterns:
+            for phrase, operator in COMPARISON_PATTERNS:
+                pattern = re.compile(
+                    rf"{escaped_alias}\s*{phrase}\s*"
+                    rf"(-?\d+(?:\.\d+)?)"
+                )
+
+                for match in pattern.finditer(prompt):
+                    value = match.group(1)
+                    parsed_value = (
+                        float(value) if "." in value else int(value)
+                    )
+
+                    conditions.append({
+                        "type": "comparison",
+                        "column": column,
+                        "operator": operator,
+                        "value": parsed_value,
+                    })
+    # Remove duplicate conditions while preserving order.
+    unique_conditions = []
+    seen = set()
+
+    for condition in conditions:
+        key = (
+            condition["column"],
+            condition["operator"],
+            condition["value"],
+        )
+
+        if key not in seen:
+            seen.add(key)
+            unique_conditions.append(condition)
+
+
+    # Build logical conditions from extracted comparisons.
+    if len(unique_conditions) <= 1:
+        return unique_conditions
+
+    # Locate each comparison in the prompt.
+
+    # Build logical conditions from extracted comparisons.
+    if len(unique_conditions) <= 1:
+        return unique_conditions
+
+    # Locate each comparison in the prompt.
+    comparison_matches = []
+    search_from = 0
+
+    greater_than_pattern = "|".join(
+        re.escape(word)
+        for word in COMPARISON_WORDS["GREATER_THAN"]
+    )
+
+    less_than_pattern = "|".join(
+        re.escape(word)
+        for word in COMPARISON_WORDS["LESS_THAN"]
+    )
+
+    at_least_pattern = "|".join(
+        re.escape(word)
+        for word in COMPARISON_WORDS["AT_LEAST"]
+    )
+
+    at_most_pattern = "|".join(
+        re.escape(word)
+        for word in COMPARISON_WORDS["AT_MOST"]
+    )
+    equals_pattern = "|".join(
+        re.escape(word)
+        for word in COMPARISON_WORDS["EQUALS"]
+    )
+
+    not_equals_pattern = "|".join(
+        re.escape(word)
+        for word in COMPARISON_WORDS["NOT_EQUALS"]
+    )
+    operator_phrases = {
+        ">": rf"(?:>|{greater_than_pattern})",
+        "<": rf"(?:<|{less_than_pattern})",
+        ">=": rf"(?:>=|{at_least_pattern})",
+        "<=": rf"(?:<=|{at_most_pattern})",
+        "=": rf"(?:{equals_pattern})",
+        "!=": rf"(?:{not_equals_pattern})",
+        "<>": rf"(?:{not_equals_pattern})",
+    }
+
+    for condition in unique_conditions:
+        column = condition["column"]
+        operator = condition["operator"]
+        value = re.escape(str(condition["value"]))
+
+        column_names = [
+            re.escape(column),
+            *[
+                re.escape(alias)
+                for alias in column_aliases.get(column, [])
+            ],
+        ]
+
+        operator_pattern = operator_phrases.get(
+            operator,
+            re.escape(operator),
+        )
+
+        matches = []
+
+        for column_name in column_names:
+            pattern = re.compile(
+                rf"{column_name}\s*(?:{operator_pattern})\s*{value}",
+                re.IGNORECASE,
+            )
+
+            match = pattern.search(prompt_lower, search_from)
+
+            if match:
+                matches.append(match)
+
+        if not matches:
+            return unique_conditions
+
+        match = min(matches, key=lambda item: item.start())
+
+        comparison_matches.append(
+            (match.start(), match.end(), condition)
+        )
+
+        search_from = match.end()
+
+    comparison_matches.sort(key=lambda item: item[0])
+
+    # Detect logical connectors between comparisons.
+    logical_operators = []
+
+    for index in range(len(comparison_matches) - 1):
+        current_end = comparison_matches[index][1]
+        next_start = comparison_matches[index + 1][0]
+
+        between = prompt_lower[current_end:next_start]
+
+        and_pattern = "|".join(
+            re.escape(word)
+            for word in CONDITION_WORDS["AND"]
+        )
+
+        or_pattern = "|".join(
+            re.escape(word)
+            for word in CONDITION_WORDS["OR"]
+        )
+
+        if re.search(
+            rf"\b(?:{or_pattern})\b",
+            between,
+            re.IGNORECASE,
+        ):
+            logical_operators.append("OR")
+
+        elif re.search(
+            rf"\b(?:{and_pattern})\b",
+            between,
+            re.IGNORECASE,
+        ):
+            logical_operators.append("AND")
+
+        elif re.search(r"(?<!\S)و(?=\s)", between):
+            logical_operators.append("AND")
+
+        else:
+            return unique_conditions
+
+    if not logical_operators:
+        return unique_conditions
+
+    # AND has higher precedence than OR.
+    and_groups = []
+    current_group = [comparison_matches[0][2]]
+
+    for index, logical_operator in enumerate(logical_operators):
+        next_condition = comparison_matches[index + 1][2]
+
+        if logical_operator == "AND":
+            current_group.append(next_condition)
+        else:
+            and_groups.append(current_group)
+            current_group = [next_condition]
+
+    and_groups.append(current_group)
+
+    grouped_conditions = []
+
+    for group in and_groups:
+        if len(group) == 1:
+            grouped_conditions.append(group[0])
+        else:
+            grouped_conditions.append({
+                "type": "logical",
+                "operator": "AND",
+                "conditions": group,
+            })
+
+    if len(grouped_conditions) > 1:
+        return [{
+            "type": "logical",
+            "operator": "OR",
+            "conditions": grouped_conditions,
+        }]
+
+    return [{
+        "type": "logical",
+        "operator": "AND",
+        "conditions": grouped_conditions[0]["conditions"],
+    }]
+#----------------------------------------------------------------------
 def resolve_having_condition(
     prompt,
     measures,
     aggregation_function
 ):
-
     prompt = prompt.lower()
 
-    match = re.search(
-        r"(>=|<=|>|<|=)\s*(\d+)",
-        prompt
-    )
-
-    if not match:
+    # Explicit WHERE conditions should not become HAVING.
+    if re.search(r"\bwhere\b", prompt):
         return None
 
-    # MAX / MIN comparisons will be handled later
-    # by the Smart Measure Filter engine.
-    if aggregation_function in ("MAX", "MIN"):
+
+    # Symbolic comparison operators.
+    comparison_patterns = [
+        (r"(>=)\s*(\d+)", ">="),
+        (r"(<=)\s*(\d+)", "<="),
+        (r"(>)\s*(\d+)", ">"),
+        (r"(<)\s*(\d+)", "<"),
+        (r"(=)\s*(\d+)", "="),
+    ]
+
+    # Text comparison patterns come from the central library.
+    comparison_patterns.extend(
+        (
+            rf"{phrase}\s*(\d+)\b",
+            mapped_operator,
+        )
+        for phrase, mapped_operator in COMPARISON_PATTERNS
+    )
+
+    operator = None
+    value = None
+
+    for pattern, mapped_operator in comparison_patterns:
+        match = re.search(pattern, prompt)
+
+        if match:
+            operator = mapped_operator
+
+            # Symbol patterns contain the operator in group 1
+            # and the numeric value in group 2.
+            if len(match.groups()) == 2:
+                value = int(match.group(2))
+            else:
+                value = int(match.group(1))
+
+            break
+
+    if operator is None:
         return None
 
     function = aggregation_function
@@ -1046,20 +1217,16 @@ def resolve_having_condition(
     if not function and measures:
         function = "SUM"
 
-    if not function:
+    if not function or not measures:
         return None
-
-    operator = match.group(1)
-
-    value = int(match.group(2))
 
     return {
         "function": function,
         "column": measures[0],
         "operator": operator,
-        "value": value
+        "value": value,
     }
-#-------------------------------------------
+# --------------------------------
 
 def resolve_final_dimensions(
     prompt,
@@ -1072,18 +1239,6 @@ def resolve_final_dimensions(
     intent
 ):
 
-#    if ranking_strategy:
-#
-#        ranking_dimensions = resolve_ranking_dimensions(
-#            prompt,
-#            columns,
-#            date_columns
-#        )
-#
-#        if ranking_dimensions:
-#            return ranking_dimensions
-#
-#        return []
 
     if ranking_strategy:
 
@@ -1292,16 +1447,20 @@ def build_query_plan(prompt: str, schema: dict):
     # -------------------------
 
     count_part = clean_prompt
-
     group_part = ""
 
-    if " by " in clean_prompt:
+    grouping_separators = (
+        " بواسطة ",
+        " لكل ",
+        " by ",
+    )
 
-        parts = clean_prompt.split(" by ", 1)
-
-        count_part = parts[0]
-
-        group_part = parts[1]
+    for separator in grouping_separators:
+        if separator in clean_prompt:
+            count_part, group_part = clean_prompt.split(
+                separator, 1
+            )
+            break
 
     # -------------------------
     # COUNT TARGET
@@ -1335,6 +1494,27 @@ def build_query_plan(prompt: str, schema: dict):
 
     ranking_strategy = resolve_ranking_strategy(prompt)
 
+    # A bottom-N ranking normally uses total measure values.
+    # Preserve MIN when the user explicitly requests a minimum measure.
+    explicit_minimum_measure = bool(
+        re.search(
+            r"\b(?:minimum|min|lowest)\b",
+            prompt.casefold(),
+        )
+        or re.search(
+            r"(?:أصغر|الأصغر|أدنى|الأدنى|أقل\s+(?:كمية|قيمة|مقدار))",
+            prompt,
+        )
+    )
+
+    if (
+        ranking_strategy
+        and ranking_strategy.get("type") == "bottom_n"
+        and aggregation_function == "MIN"
+        and not explicit_minimum_measure
+    ):
+        aggregation_function = "SUM"
+
     # -------------------
     # INTENT
     # -------------------
@@ -1364,35 +1544,6 @@ def build_query_plan(prompt: str, schema: dict):
 
 
     # -------------------------
-    # SAFE RAW POLICY
-    # -------------------------
-
-#    if intent == "raw" and not time_filter:
-#
-#        time_filter = {
-#            "type": "relative_period",
-#            "period": "day",
-#            "offset": 0
-#        }
-
-    if (
-        intent == "raw"
-        and not time_filter
-        and not (
-            ranking_strategy
-            and ranking_strategy.get("type") in (
-                "latest_n",
-                "first_n"
-            )
-        )
-    ):
-        time_filter = {
-            "type": "relative_period",
-            "period": "day",
-            "offset": 0
-        }
-
-    # -------------------------
     # DATE COLUMNS
     # -------------------------
 
@@ -1402,7 +1553,10 @@ def build_query_plan(prompt: str, schema: dict):
     # MEASURES
     # -------------------
 
-    measures = extract_measure_columns(columns)
+    measures = extract_measure_columns(
+        columns,
+        domain_config,
+    )
 
     # -------------------------
     # AGGREGATION CONTEXT
@@ -1523,11 +1677,18 @@ def build_query_plan(prompt: str, schema: dict):
     # -------------------------
     # LIMIT
     # -------------------------
+
     if business_ranking:
         limit_strategy = business_ranking
     else:
         limit_strategy = resolve_limit_strategy(prompt)
 
+    # Apply a safe default limit to raw requests only.
+    if intent == "raw" and not limit_strategy:
+        limit_strategy = {
+            "type": "first_n",
+            "limit": DEFAULT_RAW_LIMIT,
+        }
     # -------------------------
     # RAW OUTPUT POLICY
     # -------------------------
@@ -1547,6 +1708,15 @@ def build_query_plan(prompt: str, schema: dict):
             aggregation_function
         )
 
+    # -------------------
+    # WHERE
+    # -------------------
+
+    conditions = resolve_where_conditions(
+        prompt,
+        columns,
+        domain_name=domain_name,
+    )
     # --------------------------------------------------
     # Temporary Business Reasoning Test
     # --------------------------------------------------
@@ -1607,6 +1777,8 @@ def build_query_plan(prompt: str, schema: dict):
 
     "having_condition": having_condition,
 
+    "conditions": conditions,
+
     # Database
 
     "required_tables": required_tables,
@@ -1623,13 +1795,3 @@ def build_query_plan(prompt: str, schema: dict):
 
     "has_aggregation": has_aggregation
 }
-#
-#| الدالة الحالية              | مستقبلها       |
-#| --------------------------- | -------------- |
-#| detect_domain               | تبقى           |
-#| detect_intent               | تبقى           |
-#| prepare_query_context       | تبقى           |
-#| resolve_limit_strategy      | تندمج          |
-#| resolve_count_target        | تندمج          |
-#| resolve_final_dimensions    | نراجعها لاحقًا |
-#| resolve_grouping_dimensions | نراجعها لاحقًا |

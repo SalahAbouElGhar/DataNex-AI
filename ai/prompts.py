@@ -1,7 +1,7 @@
 from core.config import (
     DOMAINS
 )
-from reasoning.sql_reasoning import detect_domain
+
 #-------------------------------------
 """
 Legacy / Future Hybrid AI Prompt Layer

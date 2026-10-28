@@ -233,16 +233,40 @@ def build_alias_map(required_tables):
 
     return alias_map
 #-------------------------------------------
-def extract_measure_columns(columns):
+
+def extract_measure_columns(columns, domain_config=None):
+    """
+    Extract measure columns using domain configuration
+    and the shared keyword fallback.
+
+    Configured measure columns are selected only when
+    they actually exist in the supplied schema columns.
+    """
+
+    configured_measure_columns = set()
+
+    if domain_config:
+        configured_measure_columns = {
+            column.casefold()
+            for column in domain_config.get(
+                "measures",
+                {},
+            ).values()
+            if isinstance(column, str) and column.strip()
+        }
 
     return [
         col
         for col in columns
-        if any(
-            keyword in col.lower()
-            for keyword in MEASURE_KEYWORDS
+        if (
+            col.casefold() in configured_measure_columns
+            or any(
+                keyword.casefold() in col.casefold()
+                for keyword in MEASURE_KEYWORDS
+            )
         )
     ]
+
 #------------------------------------------------
 def extract_date_columns(columns):
 

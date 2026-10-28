@@ -170,9 +170,76 @@ ORDER BY
 """.strip()
         }
 
+    },
+    {
+    "id": "AST-003",
+    "name": "Raw Select - Numeric Comparison",
+    "description": "Verify compilation of a raw SELECT with a numeric comparison.",
+
+    "tags": [
+        "raw",
+        "where",
+        "comparison",
+        "Production"
+    ],
+
+    "input": {
+        "ast": {
+            "select": [
+                {"type": "column", "column": "factory_id"},
+                {"type": "column", "column": "qty"}
+            ],
+
+            "from": "prod_tbl",
+
+            "joins": [],
+
+            "where": [
+                {
+                    "type": "comparison",
+                    "column": "qty",
+                    "operator": ">",
+                    "value": 1000
+                }
+            ],
+
+            "group_by": [],
+
+            "having": [],
+
+            "order_by": [
+                {
+                    "column": "factory_id",
+                    "direction": "ASC"
+                }
+            ],
+
+            "limit": None
+        },
+
+        "schema": TEST_PRODUCTION_SCHEMA,
+
+        "alias_map": TEST_PRODUCTION_ALIAS_MAP
+    },
+
+    "expected": {
+        "sql": """
+SELECT
+  pt.factory_id,
+  pt.qty
+
+FROM prod_tbl pt
+
+WHERE pt.qty > 1000
+
+ORDER BY
+  pt.factory_id ASC
+""".strip()
     }
+},
     ]
-    
+# -----------------------------------------------------------------------------------
+
 # ============================================================================
 # 2 — Basic Aggregation
 # ============================================================================

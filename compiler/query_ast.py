@@ -233,6 +233,8 @@ def build_ast(query_plan):
         "limit": None
     }
 
+    ast["where"] = list(query_plan.get("conditions") or [])
+
     ast["select"] = build_select_ast(query_plan)
 
     ast["group_by"] = build_group_by_ast(query_plan)
@@ -278,8 +280,14 @@ def build_ast(query_plan):
             "type": time_filter["type"],
             "column": query_plan["date_columns"][0],
             "period": time_filter["period"],
-            "offset": time_filter["offset"]
+            "offset": time_filter["offset"],
+            **(
+                {"range_type": time_filter["range_type"]}
+                if "range_type" in time_filter
+                else {}
+            ),
         })
+
     print("\nFINAL AST :")
     pprint.pprint(ast, sort_dicts=False)
     return ast

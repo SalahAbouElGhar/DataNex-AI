@@ -2,12 +2,11 @@ import logging
 from core.logger import logger
 from reasoning.sql_reasoning import (
     build_query_plan ,
-    parse_multi_table_schema
+    parse_multi_table_schema,
+    detect_domain,
     )
-from ai.prompts import (
-    system_prompt,
-    detect_domain
-    )
+from ai.prompts import system_prompt
+
 from validators.validators import (
     validate_prompt,
     validate_query_plan,
@@ -56,10 +55,25 @@ def select_demo_schema(prompt):
 
     domain = detect_domain(prompt)
 
-    if domain == "generic":
+    # Use the matching demo schema when the domain is recognized.
+    if domain != "generic":
+        domain_config = DOMAINS.get(domain, {})
+        demo_name = domain_config.get("demo_schema")
+
+        if demo_name in DEMO_SCHEMAS:
+            return demo_name
+
         return None
 
-    return DOMAINS[domain]["demo_schema"]
+    # Use the configured default only when fallback is enabled.
+    if (
+        ENABLE_DEMO_SCHEMA_FALLBACK
+        and DEFAULT_DEMO_SCHEMA in DEMO_SCHEMAS
+    ):
+        return DEFAULT_DEMO_SCHEMA
+
+    return None
+
 #-------------------------------------------------------
 def get_active_schema(session,prompt):
 

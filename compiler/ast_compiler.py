@@ -82,7 +82,64 @@ def compile_from_ast(
         f"{base_alias}"
     )
 
-#--------------------------------------------------
+# --------------------------------------------------
+
+def compile_where_condition(node, schema, alias_map):
+    if node["type"] == "logical":
+        operator = node.get("operator")
+
+        if operator not in {"AND", "OR"}:
+            return None
+
+        parts = []
+
+        for condition in node.get("conditions", []):
+            part = compile_where_condition(
+                condition,
+                schema,
+                alias_map,
+            )
+
+            if part is None:
+                return None
+
+            parts.append(part)
+
+        if not parts:
+            return None
+
+        return "(" + f" {operator} ".join(parts) + ")"
+
+    if node["type"] == "comparison":
+        column = node["column"]
+        operator = node["operator"]
+        value = node["value"]
+
+        allowed_operators = {
+            "=", "!=", "<>", ">", "<", ">=", "<="
+        }
+
+        if operator not in allowed_operators:
+            return None
+
+        owner = get_column_owner(column, schema)
+
+        if owner is None:
+            return None
+
+        alias = alias_map.get(owner)
+
+        if not alias:
+            return None
+
+        if not isinstance(value, (int, float)):
+            return None
+
+        return f"{alias}.{column} {operator} {value}"
+
+    return None
+
+# -----------------------------------------------------
 def compile_where_ast(
     ast,
     schema,
@@ -90,69 +147,140 @@ def compile_where_ast(
 ):
     where_parts = []
     for node in ast["where"]:
-        if node["type"] == "relative_period":
+        if node["type"] in {"comparison", "logical"}:
+            condition_sql = compile_where_condition(
+                node,
+                schema,
+                alias_map,
+            )
+
+            if condition_sql:
+                where_parts.append(condition_sql)
+
+
+        elif node["type"] == "relative_period":
+
             column = node["column"]
-
             period = node["period"]
-
             offset = node["offset"]
+            range_type = node.get("range_type")
 
             owner = get_column_owner(
                 column,
-                schema
+                schema,
             )
 
             alias = alias_map.get(owner)
             date_condition = None
+            date_column = f"{alias}.{column}"
 
-            if period == "day":
+            # Calendar-based periods.
+            if range_type == "calendar":
 
-                if offset == 0:
+                if period == "month":
 
-                    date_condition = (
-                        f"{alias}.{column} = TODAY"
+                    current_month_start = (
+                        "MDY(MONTH(TODAY), 1, YEAR(TODAY))"
                     )
 
-                elif offset == -1:
+                    if offset == 0:
 
-                    date_condition = (
-                        f"{alias}.{column} = TODAY - 1"
-                    )
-            elif period == "month":
+                        date_condition = (
+                            f"{date_column} >= {current_month_start} "
+                            f"AND {date_column} < "
+                            f"ADD_MONTHS({current_month_start}, 1)"
+                        )
 
-                if offset == 0:
+                    elif offset == -1:
 
-                    date_condition = (
-                        f"{alias}.{column} >= TODAY - 30"
-                    )
+                        previous_month_start = (
+                            f"ADD_MONTHS({current_month_start}, -1)"
+                        )
 
-                elif offset == -1:
+                        date_condition = (
+                            f"{date_column} >= {previous_month_start} "
+                            f"AND {date_column} < {current_month_start}"
+                        )
 
-                    date_condition = (
-                        f"{alias}.{column} >= TODAY - 60 "
-                        f"AND {alias}.{column} < TODAY - 30"
-                    )
+                elif period == "year":
 
-            elif period == "year":
-
-                if offset == 0:
-
-                    date_condition = (
-                        f"{alias}.{column} >= TODAY - 365"
+                    current_year_start = (
+                        "MDY(1, 1, YEAR(TODAY))"
                     )
 
-                elif offset == -1:
+                    if offset == 0:
 
-                    date_condition = (
-                        f"{alias}.{column} >= TODAY - 730 "
-                        f"AND {alias}.{column} < TODAY - 365"
-                    )
+                        next_year_start = (
+                            "MDY(1, 1, YEAR(TODAY) + 1)"
+                        )
+
+                        date_condition = (
+                            f"{date_column} >= {current_year_start} "
+                            f"AND {date_column} < {next_year_start}"
+                        )
+
+                    elif offset == -1:
+
+                        previous_year_start = (
+                            "MDY(1, 1, YEAR(TODAY) - 1)"
+                        )
+
+                        date_condition = (
+                            f"{date_column} >= {previous_year_start} "
+                            f"AND {date_column} < {current_year_start}"
+                        )
+
+            # Legacy relative periods: keep existing behavior.
+            else:
+
+                if period == "day":
+
+                    if offset == 0:
+
+                        date_condition = (
+                            f"{date_column} = TODAY"
+                        )
+
+                    elif offset == -1:
+
+                        date_condition = (
+                            f"{date_column} = TODAY - 1"
+                        )
+
+                elif period == "month":
+
+                    if offset == 0:
+
+                        date_condition = (
+                            f"{date_column} >= TODAY - 30"
+                        )
+
+                    elif offset == -1:
+
+                        date_condition = (
+                            f"{date_column} >= TODAY - 60 "
+                            f"AND {date_column} < TODAY - 30"
+                        )
+
+                elif period == "year":
+
+                    if offset == 0:
+
+                        date_condition = (
+                            f"{date_column} >= TODAY - 365"
+                        )
+
+                    elif offset == -1:
+
+                        date_condition = (
+                            f"{date_column} >= TODAY - 730 "
+                            f"AND {date_column} < TODAY - 365"
+                        )
 
             if date_condition:
 
-                where_parts.append(
-                    date_condition
-                )
+                where_parts.append(date_condition)
+
     if not where_parts:
         return ""
 
