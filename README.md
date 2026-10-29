@@ -400,9 +400,9 @@ IBM Informix SQL.
 DataNex AI converts natural language business requests into validated
 IBM Informix SQL through a structured reasoning and compilation pipeline.
 
-### Option 1 â€” Using the Built-in Demo Schemas
+### Option 1 — Using the Built-in Demo Schemas
 
-For supported demonstration domains such as Sales or Production, simply enter
+For supported demonstration domains such as Sales, Production, or Human Resources (HR), simply enter
 a natural language request:
 
 ```text
@@ -444,7 +444,7 @@ within the current session.
 
 > **Current Beta Behavior**
 >
-> * Built-in demo schemas are used automatically for supported demonstration domains.
+> * Built-in demo schemas are available for Sales, Production, and HR; domain detection selects the matching demo schema when recognized.
 > * Custom database schemas are provided once per session.
 > * Schema and relationship information are used during database-aware query planning.
 > * Future versions may support automatic schema discovery from IBM Informix system catalogs.
@@ -497,121 +497,115 @@ The project structure reflects the separation between AI interaction, business r
 
 ```text
 DataNex-AI/
-│
 ├── ai/
 │   ├── ai_engine.py
 │   └── prompts.py
-│
 ├── api/
 │   └── routes.py
-│
 ├── compiler/
 │   ├── ast_compiler.py
 │   └── query_ast.py
-│
 ├── context/
 │   ├── database_context.py
 │   ├── knowledge_context.py
 │   └── reasoning_context.py
-│
 ├── core/
+│   ├── column_aliases.py
+│   ├── comparison_patterns.py
 │   ├── config.py
+│   ├── date_rules.py
+│   ├── language_rules.py
 │   ├── logger.py
+│   ├── messages.py
+│   ├── result.py
 │   └── security.py
-│
 ├── knowledge/
 │   ├── business_constants.py
 │   └── business_keywords.py
-│
 ├── logs/
 │   └── app.log
-│
 ├── models/
 │   └── schemas.py
-│
 ├── reasoning/
 │   ├── business_facts.py
 │   ├── business_reasoning.py
 │   ├── measure_reasoning.py
 │   └── sql_reasoning.py
-│
 ├── schema/
 │   └── schema_utils.py
-│
 ├── screenshots/
 │   ├── result.png
 │   └── UI.png
-│
 ├── specification/
 │   └── REGRESSION_TEST_RANKING_SELECTION.md
-│
 ├── static/
 │   ├── app.js
 │   └── style.css
-│
 ├── templates/
 │   └── index.html
-│
 ├── tests/
 │   ├── data/
 │   │   ├── regression_test_cases.py
 │   │   ├── test_cases.py
 │   │   └── test_fixtures.py
-│   │
+│   ├── test_api_structured_result.py
 │   ├── test_ast_compiler.py
+│   ├── test_business_reasoning.py
+│   ├── test_date_rules.py
+│   ├── test_demo_schema_selection.py
+│   ├── test_domain_detection.py
+│   ├── test_limit_rules.py
+│   ├── test_measure_columns.py
+│   ├── test_pipeline_integrity.py
+│   ├── test_prompt_validation.py
+│   ├── test_query_plan_validation.py
 │   ├── test_regression_ranking_selection.py
+│   ├── test_sql_utils.py
+│   ├── test_sql_validation.py
+│   ├── test_where_ast.py
+│   ├── test_where_integration.py
 │   ├── TEST_INDEX.md
 │   └── testing_guidelines.md
-│
 ├── utils/
 │   ├── normalization.py
 │   ├── sql_utils.py
 │   └── text_utils.py
-│
 ├── validators/
 │   └── validators.py
-│
-├── main.py
 ├── .env.example
 ├── .gitignore
 ├── CHANGELOG.md
 ├── DESIGN_PRINCIPLES.md
 ├── LICENSE
+├── main.py
 ├── README.md
+├── ROADMAP.md
 ├── requirements.txt
 └── start.sh
 ```
 
 ### Directory Responsibilities
 
-| Directory / File           | Responsibility                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------- |
-| **`ai/`**                  | AI interaction and prompt-related functionality.                                                  |
-| **`api/`**                 | FastAPI routes and API-facing application endpoints.                                              |
-| **`compiler/`**            | Structured query representation and deterministic SQL compilation.                                |
-| **`context/`**             | Prepares and separates database, knowledge, and reasoning contexts used by downstream processing. |
-| **`core/`**                | Application configuration, logging, and security-related infrastructure.                          |
-| **`knowledge/`**           | Business constants and business vocabulary used by the reasoning pipeline.                        |
-| **`logs/`**                | Application log output.                                                                           |
-| **`models/`**              | Shared application and data schemas.                                                              |
-| **`reasoning/`**           | Fact extraction, business reasoning, measure reasoning, and query reasoning.                      |
-| **`schema/`**              | Database schema parsing and schema-related utilities.                                             |
-| **`screenshots/`**         | Project interface and generated-result screenshots used in documentation.                         |
-| **`specification/`**       | Written specifications for approved regression behavior.                                          |
-| **`static/`**              | Front-end JavaScript and CSS assets.                                                              |
-| **`templates/`**           | HTML templates used by the web interface.                                                         |
-| **`tests/`**               | Golden tests, end-to-end regression tests, test data, fixtures, and testing documentation.        |
-| **`utils/`**               | Lower-level reusable utilities such as normalization, SQL helpers, and text helpers.              |
-| **`validators/`**          | Validation logic applied before compilation.                                                      |
-| **`main.py`**              | Application entry point.                                                                          |
-| **`.env.example`**         | Example environment configuration.                                                                |
-| **`CHANGELOG.md`**         | Project change history.                                                                           |
-| **`DESIGN_PRINCIPLES.md`** | Core architectural and development principles.                                                    |
-| **`LICENSE`**              | Project license.                                                                                  |
-| **`README.md`**            | Project documentation and usage guide.                                                            |
-| **`requirements.txt`**     | Python dependencies.                                                                              |
-| **`start.sh`**             | Application startup script.                                                                       |
-
+| Directory / File | Responsibility |
+| --- | --- |
+| `ai/` | AI interaction, prompt handling, schema selection, and query pipeline orchestration. |
+| `api/` | FastAPI routes and API-facing endpoints. |
+| `compiler/` | AST construction and deterministic IBM Informix SQL compilation. |
+| `context/` | Database, knowledge, and reasoning context preparation. |
+| `core/` | Central application configuration, language/date/comparison rules, column aliases, logging, messages, results, and security. |
+| `knowledge/` | Business constants and vocabulary used by reasoning layers. |
+| `models/` | Shared application and data schemas. |
+| `reasoning/` | Measure selection, business facts and decisions, intent, filters, dimensions, ranking, and query planning. |
+| `schema/` | Schema parsing, column classification, semantic targets, and schema utilities. |
+| `specification/` | Written contracts for approved regression behavior. |
+| `tests/` | Golden tests, unit tests, integration tests, end-to-end regression tests, fixtures, and testing documentation. |
+| `utils/` | Shared normalization, SQL, and text utilities. |
+| `validators/` | Query-plan, AST, and SQL validation. |
+| `static/`, `templates/` | Front-end JavaScript/CSS and HTML templates. |
+| `screenshots/` | UI and generated-SQL examples used in project documentation. |
+| `logs/` | Application logs; verify runtime logs are excluded from version control when appropriate. |
+| `ROADMAP.md` | Prioritized implementation plan and acceptance criteria. |
+| `main.py` | Application entry point. |
 
 This structure allows each component to evolve independently while preserving clear
  architectural boundaries and testable responsibilities.
@@ -661,6 +655,16 @@ These tests protect approved behavior for:
 * Latest N selection
 * First N selection
 
+### Running the Full Test Suite
+
+Run all unit, integration, Golden, and regression tests with:
+
+```bash
+python -m pytest -q
+```
+
+Use [`tests/TEST_INDEX.md`](tests/TEST_INDEX.md) to locate AST compiler Golden Test categories and the broader unit, integration, and regression suites. The full test command is the source of truth for the current pass/fail result.
+
 ### Current Golden Test Coverage
 
 The Golden Test suite currently verifies compiler behavior for:
@@ -690,66 +694,12 @@ Additional approved behavior specifications are documented under:
 
 ## Roadmap
 
-DataNex AI is an evolving project focused on reliable, maintainable, and
-extensible natural-language interaction with IBM Informix.
+The detailed roadmap, current development priority, acceptance criteria, and future milestones are maintained in [ROADMAP.md](ROADMAP.md).
 
-The roadmap reflects the current Beta foundation and the capabilities planned
-for future releases.
+The current Beta foundation includes the natural-language reasoning pipeline, database-aware query planning, AST validation, deterministic IBM Informix SQL compilation, ranking and time-filter behavior, and regression coverage. Built-in demonstration schemas are configured for Sales, Production, and HR.
 
-### Beta (Completed)
+The next recommended priority is to complete schema-aware resolution of business measures and columns. Initial domain-aware measure extraction and central column aliases are implemented, but generic mapping of a business measure such as `sales` to arbitrary physical column names in customer schemas remains in progress. Direct database connectivity and automatic Informix catalog discovery remain future work; demo-schema support is not live database discovery.
 
-* [x] Natural language request understanding
-* [x] Input normalization and fact extraction
-* [x] Business reasoning
-* [x] Explicit business decision layer
-* [x] Database-aware query planning
-* [x] AST-based query representation and compilation
-* [x] AST validation
-* [x] Deterministic IBM Informix SQL compilation
-* [x] Single-table and multi-table query support
-* [x] Relationship discovery
-* [x] JOIN planning and compilation
-* [x] Table aliases and display-column resolution
-* [x] Aggregation (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`)
-* [x] `GROUP BY` and `HAVING`
-* [x] Relative time-based filtering
-* [x] Top N and Bottom N ranking
-* [x] Latest N and First N selection
-* [x] Informix `FIRST N` support
-* [x] Built-in demo schema support
-* [x] Custom schema support
-* [x] Golden Test regression suite
-* [x] End-to-end regression coverage
-* [x] Architectural and testing documentation
-
-### Version 1.0
-
-* [ ] Advanced semantic reasoning
-* [ ] Broader natural-language query understanding
-* [ ] Expanded cross-domain support
-* [ ] More flexible schema understanding
-* [ ] Expanded IBM Informix SQL coverage
-* [ ] Larger Golden Test and end-to-end regression coverage
-* [ ] Enhanced compiler diagnostics and error handling
-* [ ] Broader domain-aware schema selection
-* [ ] Improved query validation and unsupported-query diagnostics
-
-### Future Releases
-
-* [ ] Direct IBM Informix database connectivity
-* [ ] Automatic schema discovery from IBM Informix system catalogs
-* [ ] Interactive schema exploration
-* [ ] Extended conversation and session management
-* [ ] User authentication
-* [ ] Web deployment
-* [ ] SaaS platform
-* [ ] Query explanation and AST visualization
-* [ ] Semantic business glossary support
-* [ ] Expanded business-domain knowledge and reasoning capabilities
-
-The roadmap reflects the current direction of the project and will continue
-to evolve as new business reasoning capabilities, query semantics, compiler
-features, and architectural improvements are introduced.
 ## Contributing
 
 Contributions are welcome and greatly appreciated.
