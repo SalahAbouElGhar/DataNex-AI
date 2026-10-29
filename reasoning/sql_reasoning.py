@@ -27,9 +27,10 @@ from schema.schema_utils import (
     build_semantic_targets,
     build_display_targets,
     extract_measure_columns,
-    extract_date_columns
-
+    extract_date_columns,
+    resolve_measure_column,
 )
+
 from reasoning.business_reasoning import(build_business_decision)
 from context.reasoning_context import (
     prepare_reasoning_context
@@ -1556,8 +1557,8 @@ def build_query_plan(prompt: str, schema: dict):
     measures = extract_measure_columns(
         columns,
         domain_config,
+        domain_name=domain_name,
     )
-
     # -------------------------
     # AGGREGATION CONTEXT
     # -------------------------
@@ -1604,6 +1605,51 @@ def build_query_plan(prompt: str, schema: dict):
     decision = build_business_decision(
         reasoning_context
     )
+
+
+    # -------------------------
+    # RESOLVE ACTUAL MEASURE COLUMN
+    # -------------------------
+
+    reasoning_facts = reasoning_context.get(
+        "reasoning_facts",
+        {},
+    )
+
+    requested_measure = (
+        reasoning_facts.get("requested_measure")
+        or decision.get("measure")
+    )
+
+    requires_measure = bool(
+        decision.get("requires_measure", False)
+    )
+
+    requested_measure_column = None
+
+    if requested_measure:
+        requested_measure_column = resolve_measure_column(
+            measure_name=requested_measure,
+            columns=columns,
+            domain_config=domain_config,
+            domain_name=domain_name,
+        )
+
+    # Use the requested measure first when it is a valid
+    # measure column in the active schema.
+    if (
+        requested_measure_column
+        and requested_measure_column in measures
+    ):
+        measures = [
+            requested_measure_column,
+            *[
+                column
+                for column in measures
+                if column != requested_measure_column
+            ],
+        ]
+
 
     business_ordering = decision.get("ordering")
     business_ranking = decision.get("ranking")
@@ -1760,6 +1806,12 @@ def build_query_plan(prompt: str, schema: dict):
     "group_dimensions": group_dimensions,
 
     "measures": measures,
+
+    "requested_measure": requested_measure,
+
+    "requested_measure_column": requested_measure_column,
+
+    "requires_measure": requires_measure,
 
     "dimensions": dimensions,
 

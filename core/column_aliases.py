@@ -155,6 +155,55 @@ COLUMN_ALIASES = {
 
 }
 
+# Canonical business measure -> possible database column names.
+# Add new column-name variants here, not inside processing functions.
+
+MEASURE_COLUMN_CANDIDATES = {
+    "sales": {
+        "sales": [
+            "sales_amt",
+            "sales_amount",
+        ],
+    },
+    "production": {
+        "production": [
+            "qty",
+            "quantity",
+            "production_qty",
+        ],
+    },
+    "hr": {
+        "salary": [
+            "salary",
+            "monthly_comp",
+            "monthly_salary",
+        ],
+    },
+}
+
+
+def get_measure_column_candidates(
+    domain_name,
+    measure_name,
+    configured_column=None,
+):
+    """Return configured and centrally defined column candidates."""
+
+    candidates = []
+
+    if configured_column:
+        candidates.append(configured_column)
+
+    domain_candidates = MEASURE_COLUMN_CANDIDATES.get(
+        domain_name or "",
+        {},
+    )
+
+    candidates.extend(
+        domain_candidates.get(measure_name, [])
+    )
+
+    return list(dict.fromkeys(candidates))
 
 def get_column_aliases(domain_name=None, columns=None):
     """

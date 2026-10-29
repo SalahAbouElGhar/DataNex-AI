@@ -1,6 +1,9 @@
+import schema.schema_utils as schema_utils
 
-from schema.schema_utils import extract_measure_columns
-
+from schema.schema_utils import (
+    extract_measure_columns,
+    resolve_measure_column,
+)
 
 def test_configured_measure_column_is_detected_without_keyword():
     columns = [
@@ -52,3 +55,75 @@ def test_measure_detection_keeps_keyword_fallback():
     assert extract_measure_columns(columns) == [
         "sales_amount",
     ]
+
+def test_sales_measure_alias_resolves_to_actual_schema_column(
+    monkeypatch,
+):
+    # Prove this works without generic keyword detection.
+    monkeypatch.setattr(
+        schema_utils,
+        "MEASURE_KEYWORDS",
+        [],
+    )
+
+    columns = [
+        "sale_no",
+        "sales_amount",
+    ]
+
+    domain_config = {
+        "measures": {
+            "sales": "sales_amt",
+        }
+    }
+
+    result = schema_utils.extract_measure_columns(
+        columns,
+        domain_config,
+        domain_name="sales",
+    )
+
+    assert result == ["sales_amount"]
+    assert "sales_amt" not in result
+
+
+def test_resolve_measure_column_uses_active_schema():
+    sales_column = resolve_measure_column(
+        measure_name="sales",
+        columns=["sale_no", "sales_amount"],
+        domain_config={
+            "measures": {
+                "sales": "sales_amt",
+            }
+        },
+        domain_name="sales",
+    )
+
+    salary_column = resolve_measure_column(
+        measure_name="salary",
+        columns=["employee_id", "monthly_comp"],
+        domain_config={
+            "measures": {
+                "salary": "salary",
+            }
+        },
+        domain_name="hr",
+    )
+
+    assert sales_column == "sales_amount"
+    assert salary_column == "monthly_comp"
+
+
+def test_resolve_measure_column_returns_none_when_unmatched():
+    result = resolve_measure_column(
+        measure_name="salary",
+        columns=["employee_id", "monthly_compensation"],
+        domain_config={
+            "measures": {
+                "salary": "salary",
+            }
+        },
+        domain_name="hr",
+    )
+
+    assert result is None

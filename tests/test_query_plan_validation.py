@@ -103,3 +103,32 @@ def test_validate_query_plan_accepts_valid_join_plan():
     assert result["valid"] is True
     assert result["errors"] == []
     assert result["warnings"] == []
+
+
+def test_validate_query_plan_rejects_unmapped_required_measure():
+    query_plan = {
+        "intent": "report",
+        "has_aggregation": False,
+        "requires_measure": True,
+        "requested_measure": "salary",
+        "requested_measure_column": None,
+        "dimensions": ["department_id"],
+        "measures": [],
+        "required_tables": ["employee_tbl"],
+        "join_plan": {
+            "joins": [],
+        },
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+    assert result["errors"]
+    assert any(
+        "measure" in error.lower()
+        and (
+            "mapped" in error.lower()
+            or "schema" in error.lower()
+        )
+        for error in result["errors"]
+    )

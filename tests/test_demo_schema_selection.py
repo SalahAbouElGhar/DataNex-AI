@@ -1,6 +1,7 @@
 
 import pytest
 import ai.ai_engine as ai_engine
+import schema.schema_utils as schema_utils
 from ai.ai_engine import select_demo_schema, get_active_schema
 from core.config import DEMO_SCHEMAS
 from core.column_aliases import get_column_aliases
@@ -254,3 +255,162 @@ def test_hr_demo_sql_uses_actual_salary_column():
     assert "salary" in query_plan["measures"]
     assert "salary" in sql
     assert "sales_amt" not in sql
+
+def test_sales_measure_mapping_works_without_generic_keywords(
+    monkeypatch,
+):
+    # Ensure the result comes from domain-specific mapping.
+    monkeypatch.setattr(
+        schema_utils,
+        "MEASURE_KEYWORDS",
+        [],
+    )
+
+    query_plan, ast, sql = compile_demo_sql(
+        "sales report",
+        "sales_demo",
+    )
+
+    assert "sales_amount" in query_plan["measures"]
+    assert "sales_amt" not in query_plan["measures"]
+
+    normalized_sql = sql.lower()
+
+    assert "sales_amount" in normalized_sql
+    assert "sales_amt" not in normalized_sql
+
+
+def test_hr_measure_mapping_uses_custom_schema_column():
+    schema = parse_multi_table_schema("""
+table employee_tbl
+columns
+employee_id
+employee_name
+department_id
+monthly_comp
+hire_date
+employment_status
+
+table department_tbl
+columns
+department_id
+department_name
+""")
+
+    query_plan = build_query_plan(
+        "salary report",
+        schema,
+    )
+
+    # The actual schema column must be selected.
+    assert "monthly_comp" in query_plan["measures"]
+    assert "salary" not in query_plan["measures"]
+
+    ast = build_ast(query_plan)
+
+    # The AST must aggregate the actual schema column.
+    assert any(
+        node.get("type") == "aggregation"
+        and node.get("column") == "monthly_comp"
+        for node in ast["select"]
+    )
+
+    sql = compile_sql_ast(
+        ast,
+        query_plan["schema"],
+        query_plan["alias_map"],
+    )
+
+    assert "monthly_comp" in sql.lower()
+
+
+def test_hr_unmatched_measure_is_not_invented():
+    schema = parse_multi_table_schema("""
+table employee_tbl
+columns
+employee_id
+employee_name
+department_id
+monthly_compensation
+hire_date
+employment_status
+
+table department_tbl
+columns
+department_id
+department_name
+""")
+
+    query_plan = build_query_plan(
+        "salary report",
+        schema,
+    )
+
+    # The supplied schema really contains this column.
+    assert (
+        "monthly_compensation"
+        in schema["tables"]["employee_tbl"]
+    )
+
+    # No configured salary column candidate matches it.
+    assert "salary" not in query_plan["measures"]
+    assert "monthly_compensation" not in query_plan["measures"]
+    assert query_plan["measures"] == []
+
+
+
+
+def test_unmapped_hr_measure_stops_before_ast(monkeypatch):
+    session_id = "test_unmapped_hr_measure"
+
+    schema_text = """
+table employee_tbl
+columns
+employee_id
+employee_name
+department_id
+monthly_compensation
+hire_date
+employment_status
+
+table department_tbl
+columns
+department_id
+department_name
+"""
+
+    # Isolate this test from other sessions.
+    ai_engine.sessions.pop(session_id, None)
+
+    session = ai_engine.get_session(session_id)
+    session["user_schema"] = schema_text
+
+    def fail_if_called(*args, **kwargs):
+        pytest.fail(
+            "AST/SQL processing must not continue "
+            "when the required measure is unmapped"
+        )
+
+    monkeypatch.setattr(
+        ai_engine,
+        "build_ast",
+        fail_if_called,
+    )
+
+    monkeypatch.setattr(
+        ai_engine,
+        "compile_sql_ast",
+        fail_if_called,
+    )
+
+    try:
+        result = ai_engine.ask_ai(
+            "salary report",
+            session_id,
+        )
+
+        assert result.code == "QUERY_PLAN_INVALID"
+        assert result.stage == "query_plan_validation"
+
+    finally:
+        ai_engine.sessions.pop(session_id, None)

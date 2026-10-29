@@ -7,6 +7,7 @@ from core.config import (
     RELATIONSHIP_HINTS,
     DISPLAY_SUFFIXES
 )
+from core.column_aliases import get_measure_column_candidates
 #-------------------------------------------------------
 def extract_all_columns(schema):
 
@@ -234,38 +235,108 @@ def build_alias_map(required_tables):
     return alias_map
 #-------------------------------------------
 
-def extract_measure_columns(columns, domain_config=None):
+def extract_measure_columns(
+    columns,
+    domain_config=None,
+    domain_name=None,
+):
     """
-    Extract measure columns using domain configuration
-    and the shared keyword fallback.
+    Extract measures from the active schema using domain
+    configuration, centralized column candidates, and the
+    existing generic keyword fallback.
+    """
 
-    Configured measure columns are selected only when
-    they actually exist in the supplied schema columns.
-    """
+    schema_columns = {
+        column.casefold(): column
+        for column in columns
+    }
 
     configured_measure_columns = set()
 
     if domain_config:
-        configured_measure_columns = {
-            column.casefold()
-            for column in domain_config.get(
-                "measures",
-                {},
-            ).values()
-            if isinstance(column, str) and column.strip()
-        }
+        configured_measures = domain_config.get(
+            "measures",
+            {},
+        )
+
+        for measure_name, configured_column in (
+            configured_measures.items()
+        ):
+            candidates = get_measure_column_candidates(
+                domain_name=domain_name,
+                measure_name=measure_name,
+                configured_column=configured_column,
+            )
+
+            for candidate in candidates:
+                actual_column = schema_columns.get(
+                    candidate.casefold()
+                )
+
+                if actual_column is not None:
+                    configured_measure_columns.add(
+                        actual_column.casefold()
+                    )
+                    break
 
     return [
-        col
-        for col in columns
+        column
+        for column in columns
         if (
-            col.casefold() in configured_measure_columns
+            column.casefold() in configured_measure_columns
             or any(
-                keyword.casefold() in col.casefold()
+                keyword.casefold() in column.casefold()
                 for keyword in MEASURE_KEYWORDS
             )
         )
     ]
+
+
+def resolve_measure_column(
+    measure_name,
+    columns,
+    domain_config=None,
+    domain_name=None,
+):
+    """
+    Resolve a business measure to an actual column
+    present in the active schema.
+    """
+
+    if not measure_name:
+        return None
+
+    configured_measures = (
+        domain_config.get("measures", {})
+        if domain_config
+        else {}
+    )
+
+    configured_column = configured_measures.get(
+        measure_name
+    )
+
+    candidates = get_measure_column_candidates(
+        domain_name=domain_name,
+        measure_name=measure_name,
+        configured_column=configured_column,
+    )
+
+    # Preserve the actual column spelling from the schema.
+    schema_columns = {
+        column.casefold(): column
+        for column in columns
+    }
+
+    for candidate in candidates:
+        actual_column = schema_columns.get(
+            candidate.casefold()
+        )
+
+        if actual_column is not None:
+            return actual_column
+
+    return None
 
 #------------------------------------------------
 def extract_date_columns(columns):

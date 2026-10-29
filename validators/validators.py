@@ -47,6 +47,29 @@ def validate_query_plan(query_plan):
     has_aggregation = query_plan.get("has_aggregation")
 
     # --------------------------------------------
+    # Validate required measure mapping
+    # --------------------------------------------
+    requires_measure = query_plan.get(
+        "requires_measure",
+        False,
+    )
+
+    requested_measure_column = query_plan.get(
+        "requested_measure_column"
+    )
+
+    if requires_measure:
+        if not requested_measure_column:
+            errors.append(
+                "Required measure is not mapped to a schema column"
+            )
+
+        elif requested_measure_column not in measures:
+            errors.append(
+                "Resolved measure column must be present in 'measures'"
+            )
+
+    # --------------------------------------------
     # A measure cannot also be a dimension
     # --------------------------------------------
     for measure in measures:
