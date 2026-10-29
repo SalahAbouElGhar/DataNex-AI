@@ -409,8 +409,10 @@ department_name
             session_id,
         )
 
-        assert result.code == "QUERY_PLAN_INVALID"
+        assert result.code == "MEASURE_NOT_MAPPED"
         assert result.stage == "query_plan_validation"
+        assert result.message
+
 
     finally:
         ai_engine.sessions.pop(session_id, None)

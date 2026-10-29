@@ -211,6 +211,7 @@ def ask_ai(prompt, session_id):
 
         validation_result = validate_query_plan(query_plan)
 
+
         if not validation_result.get("valid", False):
             errors = validation_result.get("errors", [])
 
@@ -219,12 +220,28 @@ def ask_ai(prompt, session_id):
                 errors,
             )
 
+            # Give a specific response when a required business
+            # measure cannot be mapped to an actual schema column.
+            unmapped_measure = (
+                query_plan.get("requires_measure", False)
+                and query_plan.get("requested_measure")
+                and not query_plan.get("requested_measure_column")
+            )
+
+            if unmapped_measure:
+                error_code = "MEASURE_NOT_MAPPED"
+                message_key = "MEASURE_NOT_MAPPED"
+            else:
+                error_code = "QUERY_PLAN_INVALID"
+                message_key = "QUERY_PLAN_INVALID"
+
             return StructuredResult(
                 status=ResultStatus.FAILURE,
                 stage=stage,
-                code="QUERY_PLAN_INVALID",
-                message=MESSAGES["QUERY_PLAN_INVALID"],
+                code=error_code,
+                message=MESSAGES[message_key],
             )
+
 
         # -------------------------
         # AST CONSTRUCTION
