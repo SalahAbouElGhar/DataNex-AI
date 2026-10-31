@@ -9,9 +9,10 @@ from ai.ai_engine import ask_ai, sessions#, system_prompt
 from fastapi.responses import HTMLResponse, StreamingResponse
 
 from core.logger import logger
-from core.messages import MESSAGES
-from core.result import ResultStatus
 
+from core.result import ResultStatus
+from core.language_rules import detect_prompt_language
+from core.messages import get_message
 
 # ------------------------------------------------
 
@@ -46,15 +47,17 @@ def get_result_sql(result):
 def ask(request: Request, q: Question):
 
     prompt = q.question.strip()
+    language = detect_prompt_language(prompt)
 
     if not prompt:
-        raise HTTPException(status_code=400, detail="Empty prompt")
+        raise HTTPException(status_code=400, detail=get_message("PROMPT_INVALID", language))
 
     # حماية ضد prompt injection
     if detect_injection(prompt):
         raise HTTPException(
             status_code=400,
-            detail="Potential prompt injection detected"
+
+            detail=get_message("PROMPT_INJECTION_BLOCKED", language)
         )
 
     if "total" in prompt.lower():
@@ -66,8 +69,12 @@ def ask(request: Request, q: Question):
     elif "count" in prompt.lower():
         prompt = f"Count rows using COUNT(): {prompt}"
 
-    result = ask_ai(prompt, q.session_id)
 
+    result = ask_ai(
+        prompt,
+        q.session_id,
+        language=language,
+    )
     # -------------------------
     # SUCCESS WITHOUT SQL
     # -------------------------
@@ -94,7 +101,7 @@ def ask(request: Request, q: Question):
 
             raise HTTPException(
                 status_code=500,
-                detail=MESSAGES["INTERNAL_ERROR"],
+                detail=get_message("INTERNAL_ERROR", language),
             )
 
         try:
@@ -106,7 +113,7 @@ def ask(request: Request, q: Question):
 
             raise HTTPException(
                 status_code=500,
-                detail=MESSAGES["INTERNAL_ERROR"],
+                detail=get_message("INTERNAL_ERROR", language),
             )
 
         return {
@@ -121,9 +128,10 @@ def ask(request: Request, q: Question):
         ResultStatus.AMBIGUOUS,
         ResultStatus.NO_RESULT,
     }:
-        message = result.message or MESSAGES.get(
+        message = result.message or get_message(
             result.code,
-            MESSAGES["NO_RESULT"],
+            language,
+            fallback_code="NO_RESULT",
         )
 
         return {
@@ -141,7 +149,7 @@ def ask(request: Request, q: Question):
 
     raise HTTPException(
         status_code=500,
-        detail=result.message or MESSAGES["INTERNAL_ERROR"],
+        detail=result.message or get_message("INTERNAL_ERROR",language),
     )
 
 # -------- STREAM --------
@@ -150,11 +158,12 @@ def ask(request: Request, q: Question):
 def ask_stream(q: Question, request: Request):
 
     prompt = q.question.strip()
+    language = detect_prompt_language(prompt)
 
     if not prompt:
         raise HTTPException(
             status_code=400,
-            detail="Empty prompt",
+            detail=get_message("PROMPT_INVALID", language),
         )
 
     if detect_injection(prompt):
@@ -175,13 +184,13 @@ def ask_stream(q: Question, request: Request):
 
 
     try:
-        result = ask_ai(prompt, q.session_id)
+        result = ask_ai(prompt, q.session_id,language=language,)
 
     except Exception:
         logger.exception("Unexpected failure in /ask-stream")
 
         return StreamingResponse(
-            iter([MESSAGES["INTERNAL_ERROR"]]),
+            iter([get_message("INTERNAL_ERROR", language)]),
             status_code=500,
             media_type="text/plain",
         )
@@ -195,7 +204,7 @@ def ask_stream(q: Question, request: Request):
         if result.code == "SCHEMA_RECEIVED":
             response_text = (
                 result.message
-                or MESSAGES["SCHEMA_RECEIVED"]
+                or get_message("SCHEMA_RECEIVED", language)
             )
 
         else:
@@ -210,7 +219,7 @@ def ask_stream(q: Question, request: Request):
                 )
 
                 return StreamingResponse(
-                    iter([MESSAGES["INTERNAL_ERROR"]]),
+                    iter([get_message("INTERNAL_ERROR", language)]),
                     status_code=500,
                     media_type="text/plain",
                 )
@@ -225,7 +234,7 @@ def ask_stream(q: Question, request: Request):
                 )
 
                 return StreamingResponse(
-                    iter([MESSAGES["INTERNAL_ERROR"]]),
+                    iter([get_message("INTERNAL_ERROR", language)]),
                     status_code=500,
                     media_type="text/plain",
                 )
@@ -243,11 +252,13 @@ def ask_stream(q: Question, request: Request):
         ResultStatus.AMBIGUOUS,
         ResultStatus.NO_RESULT,
     }:
+
         response_text = (
             result.message
-            or MESSAGES.get(
+            or get_message(
                 result.code,
-                MESSAGES["INTERNAL_ERROR"],
+                language,
+                fallback_code="INTERNAL_ERROR",
             )
         )
 
@@ -269,7 +280,7 @@ def ask_stream(q: Question, request: Request):
     return StreamingResponse(
         iter([
             result.message
-            or MESSAGES["INTERNAL_ERROR"]
+            or get_message("INTERNAL_ERROR", language)
         ]),
         status_code=500,
         media_type="text/plain",

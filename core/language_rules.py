@@ -88,3 +88,45 @@ LIMIT_WORDS = {
         "اقل",
     ],
 }
+
+
+def detect_prompt_language(prompt, default_language="ar"):
+    """
+    Detect the dominant language of a user prompt.
+
+    Returns:
+        "ar" for Arabic
+        "en" for English
+
+    Prompts without detectable alphabetic text use the
+    configured default language. Arabic wins ties to preserve
+    the current Arabic-first application behavior.
+    """
+
+    if not isinstance(prompt, str) or not prompt.strip():
+        return default_language
+
+    arabic_letters = sum(
+        1
+        for char in prompt
+        if char.isalpha()
+        and (
+            "\u0600" <= char <= "\u06FF"
+            or "\u0750" <= char <= "\u077F"
+            or "\u08A0" <= char <= "\u08FF"
+        )
+    )
+
+    latin_letters = sum(
+        1
+        for char in prompt
+        if char.isascii() and char.isalpha()
+    )
+
+    if arabic_letters == 0 and latin_letters == 0:
+        return default_language
+
+    if arabic_letters >= latin_letters and arabic_letters > 0:
+        return "ar"
+
+    return "en"

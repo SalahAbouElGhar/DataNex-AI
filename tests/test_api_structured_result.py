@@ -17,7 +17,7 @@ def test_ask_returns_sql_on_success(monkeypatch):
     monkeypatch.setattr(
         routes,
         "ask_ai",
-        lambda prompt, session_id: StructuredResult(
+        lambda prompt, session_id, language="ar": StructuredResult(
             status=ResultStatus.SUCCESS,
             stage="sql_compilation",
             code="SQL_COMPILED",
@@ -46,7 +46,7 @@ def test_ask_returns_safe_error_on_failure(monkeypatch):
     monkeypatch.setattr(
         routes,
         "ask_ai",
-        lambda prompt, session_id: StructuredResult(
+        lambda prompt, session_id, language="ar": StructuredResult(
             status=ResultStatus.FAILURE,
             stage="query_planning",
             code="QUERY_PLAN_BUILD_FAILED",
@@ -96,7 +96,7 @@ def test_ask_returns_message_for_nonfailure_statuses(
     monkeypatch.setattr(
         routes,
         "ask_ai",
-        lambda prompt, session_id: StructuredResult(
+        lambda prompt, session_id, language="ar": StructuredResult(
             status=status,
             stage="business_reasoning",
             code=code,
@@ -126,7 +126,7 @@ def test_ask_stream_returns_sql_on_success(monkeypatch):
     monkeypatch.setattr(
         routes,
         "ask_ai",
-        lambda prompt, session_id: StructuredResult(
+        lambda prompt, session_id, language="ar": StructuredResult(
             status=ResultStatus.SUCCESS,
             stage="sql_compilation",
             code="SQL_COMPILED",
@@ -155,7 +155,7 @@ def test_ask_stream_returns_safe_error_on_failure(monkeypatch):
     monkeypatch.setattr(
         routes,
         "ask_ai",
-        lambda prompt, session_id: StructuredResult(
+        lambda prompt, session_id, language="ar": StructuredResult(
             status=ResultStatus.FAILURE,
             stage="query_planning",
             code="QUERY_PLAN_BUILD_FAILED",

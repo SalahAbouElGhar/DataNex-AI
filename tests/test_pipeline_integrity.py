@@ -19,7 +19,7 @@ def test_query_plan_failure_stops_pipeline(monkeypatch):
     monkeypatch.setattr(
         ai_engine,
         "validate_prompt",
-        lambda prompt: None,
+        lambda prompt, language="ar": None,
     )
 
     monkeypatch.setattr(
@@ -91,7 +91,7 @@ def test_ast_failure_stops_sql_compilation(monkeypatch):
     monkeypatch.setattr(
         ai_engine,
         "validate_prompt",
-        lambda prompt: None,
+        lambda prompt, language="ar": None,
     )
 
     monkeypatch.setattr(
@@ -175,7 +175,7 @@ def test_sql_compilation_failure_returns_failure(monkeypatch):
     monkeypatch.setattr(
         ai_engine,
         "validate_prompt",
-        lambda prompt: None,
+        lambda prompt, language="ar": None,
     )
 
     monkeypatch.setattr(
@@ -277,7 +277,7 @@ def test_successful_pipeline_returns_sql(monkeypatch):
     monkeypatch.setattr(
         ai_engine,
         "validate_prompt",
-        lambda prompt: None,
+        lambda prompt, language="ar": None,
     )
 
     monkeypatch.setattr(
@@ -375,7 +375,7 @@ def test_sql_validation_failure_returns_failure(monkeypatch):
     monkeypatch.setattr(
         ai_engine,
         "validate_prompt",
-        lambda prompt: None,
+        lambda prompt, language="ar": None,
     )
     monkeypatch.setattr(
         ai_engine,

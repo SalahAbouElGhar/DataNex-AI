@@ -26,8 +26,9 @@ from core.config import (
     DOMAINS
 )
 from core.result import ResultStatus, StructuredResult
-from core.messages import MESSAGES
 from utils.sql_utils import clean_sql, fix_informix_sql
+from core.language_rules import detect_prompt_language
+from core.messages import get_message
 # -------------------------------------------------------
 STAGE_FAILURES = {
     "query_planning": "QUERY_PLAN_BUILD_FAILED",
@@ -136,11 +137,14 @@ def create_query_plan(session, prompt):
 
     return schema, query_plan
 # ---------------------------------------------------------
-def ask_ai(prompt, session_id):
+def ask_ai(prompt, session_id, language=None):
 
     logger.info("User Prompt: %s", prompt)
 
     stage = "session_setup"
+
+    if language is None:
+        language = detect_prompt_language(prompt)
 
     try:
         # -------------------
@@ -155,14 +159,17 @@ def ask_ai(prompt, session_id):
         # -------------------
         stage = "prompt_validation"
 
-        validation_error = validate_prompt(prompt)
+        validation_error = validate_prompt(
+            prompt,
+            language=language,
+        )
 
         if validation_error:
             return StructuredResult(
                 status=ResultStatus.NEEDS_INPUT,
                 stage=stage,
                 code="PROMPT_INVALID",
-                message=MESSAGES["PROMPT_INVALID"],
+                message=get_message("PROMPT_INVALID", language),
             )
 
         # -------------------
@@ -175,7 +182,7 @@ def ask_ai(prompt, session_id):
                 status=ResultStatus.SUCCESS,
                 stage=stage,
                 code="SCHEMA_RECEIVED",
-                message=MESSAGES["SCHEMA_RECEIVED"],
+                message=get_message("SCHEMA_RECEIVED", language),
                 data={"schema_saved": True},
             )
 
@@ -191,7 +198,7 @@ def ask_ai(prompt, session_id):
                 status=ResultStatus.NEEDS_INPUT,
                 stage=stage,
                 code="SCHEMA_REQUIRED",
-                message=MESSAGES["SCHEMA_REQUIRED"],
+                message=get_message("SCHEMA_REQUIRED", language),
             )
 
         # -------------------------
@@ -239,7 +246,7 @@ def ask_ai(prompt, session_id):
                 status=ResultStatus.FAILURE,
                 stage=stage,
                 code=error_code,
-                message=MESSAGES[message_key],
+                message=get_message(message_key, language),
             )
 
 
@@ -301,8 +308,7 @@ def ask_ai(prompt, session_id):
             status=ResultStatus.FAILURE,
             stage=stage,
             code=code,
-            message=MESSAGES.get(
+            message=get_message(
                 code,
-                MESSAGES["INTERNAL_ERROR"],
-            ),
-        )
+                language),
+            )

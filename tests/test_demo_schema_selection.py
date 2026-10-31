@@ -412,6 +412,7 @@ department_name
         assert result.code == "MEASURE_NOT_MAPPED"
         assert result.stage == "query_plan_validation"
         assert result.message
+        assert "schema" in result.message.lower()
 
 
     finally:

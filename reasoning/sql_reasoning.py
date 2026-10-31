@@ -102,7 +102,11 @@ def parse_multi_table_schema(schema_text: str):
         # MATCH TABLE STRUCTURE
         # -------------------------
 
-        match = re.match(r'(\w+)\s+columns\s*(.*)',block,re.DOTALL)
+        match = re.match(
+            r'(?:name\s+)?(\w+)\s+(?:column\s+names?|columns?)\s*(.*)',
+            block,
+            re.DOTALL
+        )
 
         if not match:
             continue

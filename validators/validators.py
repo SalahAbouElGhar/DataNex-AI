@@ -1,12 +1,12 @@
-from core.messages import MESSAGES
 import re
+from core.messages import get_message
 # -----------------------------------------------
-def validate_prompt(prompt):
+def validate_prompt(prompt, language="ar"):
     if not isinstance(prompt, str):
-        return MESSAGES["PROMPT_INVALID"]
+        return get_message("PROMPT_INVALID", language)
 
     if not prompt.strip():
-        return MESSAGES["PROMPT_INVALID"]
+        return get_message("PROMPT_INVALID", language)
 
     return None
 # -----------------------------------------------
