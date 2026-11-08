@@ -536,6 +536,7 @@ def resolve_time_filter(reasoning_context):
         If no time constraint was resolved.
     """
 
+
     reasoning_facts = reasoning_context.get(
         "reasoning_facts",
         {}
@@ -545,7 +546,7 @@ def resolve_time_filter(reasoning_context):
         "time_filter"
     )
 
-    if time_filter:
+    if time_filter is not None:
         return time_filter
 
     return None
@@ -567,7 +568,7 @@ def resolve_ranking(reasoning_context):
         "ranking_strategy"
     )
 
-    if ranking_strategy:
+    if ranking_strategy is not None:
         return ranking_strategy
 
     return None
@@ -601,14 +602,6 @@ def apply_business_defaults(decision):
     # --------------------------------------------------
     # Rule 2 : Detail ordering default
     # --------------------------------------------------
-
-#    if (
-#        decision.get("business_objective") == DETAIL
-#        and not decision.get("ordering")
-#    ):
-#        decision["ordering"] = {
-#            "type": "latest"
-#        }
 
     if (
         decision.get("business_objective") == DETAIL

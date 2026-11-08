@@ -79,55 +79,155 @@ def extract_grouping_terms(prompt):
 # ===============================
 # SCHEMA PARSER
 # ===============================
+def _split_schema_columns(columns_text: str):
+
+    columns = []
+    current = []
+    in_quotes = False
+    index = 0
+
+    while index < len(columns_text):
+
+        char = columns_text[index]
+
+        if char == '"':
+
+            current.append(char)
+
+            # Handle escaped double quotes inside identifiers.
+            if (
+                in_quotes
+                and index + 1 < len(columns_text)
+                and columns_text[index + 1] == '"'
+            ):
+                current.append('"')
+                index += 1
+
+            else:
+                in_quotes = not in_quotes
+
+        elif char in {",", "\n", "\r"} and not in_quotes:
+
+            column = "".join(current).strip()
+
+            if column:
+                columns.append(column)
+
+            current = []
+
+            # Treat CRLF as one separator.
+            if (
+                char == "\r"
+                and index + 1 < len(columns_text)
+                and columns_text[index + 1] == "\n"
+            ):
+                index += 1
+
+        else:
+            current.append(char)
+
+        index += 1
+
+    # Reject unterminated delimited identifiers.
+    if in_quotes:
+        raise SchemaValidationError(
+            "SCHEMA_INVALID_COLUMN_DEFINITION"
+        )
+
+    column = "".join(current).strip()
+
+    if column:
+        columns.append(column)
+
+    return columns
 
 def parse_multi_table_schema(schema_text: str):
 
-    schema_text = schema_text.lower()
+    schema_text = schema_text.strip()
 
     result = {"tables": {}}
 
+    # SPLIT TABLE BLOCKS
 
-# SPLIT TABLE BLOCKS
+    blocks = re.split(
+        r'(?im)^[ \t]*table(?=[ \t]+(?:name[ \t]+)?[A-Za-z_]\w*(?:[ \t]+(?:column[ \t]+names?|columns?)\b)?(?:[ \t]+.*)?$)',
+        schema_text,
+    )
 
-
-    blocks = re.split(r'\btable\b', schema_text)
-
-    for block in blocks:
+    for block_index, block in enumerate(blocks):
 
         block = block.strip()
 
-        if not block:
+        # Ignore text before the first table keyword.
+        if block_index == 0:
             continue
-        # -------------------------
-        # MATCH TABLE STRUCTURE
-        # -------------------------
 
-        match = re.match(
-            r'(?:name\s+)?(\w+)\s+(?:column\s+names?|columns?)\s*(.*)',
+        # Reject incomplete "table name" definition.
+        if block.casefold() == "name":
+            raise SchemaValidationError(
+                "SCHEMA_INVALID_TABLE_DEFINITION"
+            )
+        # Reject an empty table definition.
+        if not block:
+            raise SchemaValidationError(
+                "SCHEMA_INVALID_TABLE_DEFINITION"
+            )
+        # MATCH TABLE STRUCTURE
+        # Column section is optional.
+
+        match = re.fullmatch(
+            r'(?:name\s+)?(\w+)(?:\s+(?:column\s+names?|columns?)\s*(.*))?',
             block,
-            re.DOTALL
+            re.DOTALL | re.IGNORECASE
         )
 
         if not match:
-            continue
+            raise SchemaValidationError(
+                "SCHEMA_INVALID_TABLE_DEFINITION"
+            )
 
-        table_name = match.group(1)
+        table_name = match.group(1).lower()
 
-        columns_text = match.group(2)
+        # REJECT DUPLICATE TABLE NAMES
+
+        if table_name in result["tables"]:
+            raise SchemaValidationError(
+                "SCHEMA_DUPLICATE_TABLE"
+            )
+
+        columns_text = match.group(2) or ""
 
         columns = []
+        seen_columns = set()
 
-        for col in re.split(r'[\n,]+',columns_text):
+        for col in _split_schema_columns(columns_text):
 
             col = col.strip()
 
-            if col:
-                columns.append(col)
+            if not col:
+                continue
+
+            # Preserve case of delimited identifiers.
+
+            if col.startswith('"') and col.endswith('"'):
+                column_key = col
+            else:
+                col = col.lower()
+                column_key = col
+
+            # REJECT DUPLICATE COLUMN NAMES
+
+            if column_key in seen_columns:
+                raise SchemaValidationError(
+                    "SCHEMA_DUPLICATE_COLUMN"
+                )
+
+            seen_columns.add(column_key)
+            columns.append(col)
 
         result["tables"][table_name] = columns
 
-    return result
-#----------------------------------------------------------------                                                                                                                   #
+    return result                                                                                                                #
 
 # ===============================
 # DOMAIN
@@ -274,12 +374,12 @@ def resolve_required_tables(prompt,schema):
 
 def get_default_table(schema):
 
-#    return [list(schema["tables"])[0]]
+    tables = schema.get("tables") if isinstance(schema, dict) else None
 
-    return [next(iter(schema["tables"]))]
+    if not isinstance(tables, dict) or not tables:
+        return []
 
-
-
+    return [next(iter(tables))]
 
 # ===============================
 # COLUMN ANALYSIS
@@ -463,10 +563,36 @@ def semantic_match(term_aliases, column):
 # QUERY CONTEXT
 # ===============================
 # Legacy implementation still in active use.
-def prepare_query_context(prompt,schema,domain_config):
+class SchemaValidationError(ValueError):
 
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
 
-#    try:
+def prepare_query_context(prompt, schema, domain_config):
+
+    tables = schema.get("tables") if isinstance(schema, dict) else None
+
+    if not isinstance(tables, dict) or not tables:
+        raise SchemaValidationError("SCHEMA_NO_VALID_TABLES")
+
+    # Validate table columns
+
+    tables_without_columns = [
+        table_name
+        for table_name, columns in tables.items()
+        if not isinstance(columns, list)
+        or not any(
+            isinstance(column, str) and column.strip()
+            for column in columns
+        )
+    ]
+
+    if tables_without_columns:
+        raise SchemaValidationError(
+            "SCHEMA_TABLE_WITHOUT_COLUMNS"
+        )
+
     # -------------------------
     # DATABASE PREPARATION
     # -------------------------
@@ -524,20 +650,38 @@ def prepare_query_context(prompt,schema,domain_config):
 # ===============================
 # REASONING
 # ===============================
-
-def resolve_aggregation_function(prompt):
+def _find_aggregation_functions(prompt):
 
     prompt = prompt.lower()
 
+    matched_functions = []
+
     for function, keywords in AGGREGATION_KEYWORDS.items():
 
-        if any(keyword in prompt for keyword in keywords):
+        matches = []
 
-            return function
+        for keyword in keywords:
+            if keyword == "كم":
+                if re.search(r"(?<!\w)كم(?!\w)", prompt):
+                    matches.append(keyword)
+
+            elif keyword in prompt:
+                matches.append(keyword)
+
+        if matches:
+            matched_functions.append(function)
+
+    return matched_functions
+
+
+def resolve_aggregation_function(prompt):
+
+    matched_functions = _find_aggregation_functions(prompt)
+
+    if len(matched_functions) == 1:
+        return matched_functions[0]
 
     return None
-
-# -------------------------------------------------------------
 # -------------------------------------------------------------
 
 def resolve_grouping_dimensions(
@@ -1445,7 +1589,15 @@ def build_query_plan(prompt: str, schema: dict):
     # AGGREGATION
     # -------------------------
 
-    aggregation_function = resolve_aggregation_function(prompt)
+    matched_aggregation_functions = _find_aggregation_functions(prompt)
+
+    aggregation_is_ambiguous = len(matched_aggregation_functions) > 1
+
+    aggregation_function = (
+        matched_aggregation_functions[0]
+        if len(matched_aggregation_functions) == 1
+        else None
+    )
 
     # -------------------------
     # PROMPT GROUPING
@@ -1535,12 +1687,12 @@ def build_query_plan(prompt: str, schema: dict):
     # DEFAULT AGGREGATION
     # -------------------------
 
-    if intent == "report" and not aggregation_function:
+    if (
+        intent == "report"
+        and not aggregation_function
+        and not aggregation_is_ambiguous
+    ):
         aggregation_function = "SUM"
-
-#    if ranking_strategy and not aggregation_function:
-#        aggregation_function = "SUM"
-
     # -------------------
     # TIME FILTER
     # -------------------

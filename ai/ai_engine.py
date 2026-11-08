@@ -4,6 +4,7 @@ from reasoning.sql_reasoning import (
     build_query_plan ,
     parse_multi_table_schema,
     detect_domain,
+    SchemaValidationError,
     )
 from ai.prompts import system_prompt
 
@@ -29,6 +30,7 @@ from core.result import ResultStatus, StructuredResult
 from utils.sql_utils import clean_sql, fix_informix_sql
 from core.language_rules import detect_prompt_language
 from core.messages import get_message
+
 # -------------------------------------------------------
 STAGE_FAILURES = {
     "query_planning": "QUERY_PLAN_BUILD_FAILED",
@@ -293,7 +295,23 @@ def ask_ai(prompt, session_id, language=None):
             data={"sql": sql},
         )
 
+    except SchemaValidationError as exc:
+
+        logger.exception(
+            "DataNex schema validation failed at stage=%s code=%s",
+            stage,
+            exc.code,
+        )
+
+        return StructuredResult(
+            status=ResultStatus.FAILURE,
+            stage=stage,
+            code=exc.code,
+            message=get_message(exc.code, language),
+        )
+
     except Exception:
+
         logger.exception(
             "DataNex processing failed at stage=%s",
             stage,

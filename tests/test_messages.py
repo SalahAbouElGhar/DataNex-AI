@@ -32,13 +32,11 @@ def test_measure_not_mapped_returns_language_specific_messages():
     assert "schema" in english_message.lower()
     assert arabic_message != english_message
 
-
 def test_unknown_language_falls_back_to_arabic():
     assert (
         get_message("MEASURE_NOT_MAPPED", "fr")
         == get_message("MEASURE_NOT_MAPPED", "ar")
     )
-
 
 def test_unknown_message_code_returns_internal_error():
     assert (
@@ -46,7 +44,14 @@ def test_unknown_message_code_returns_internal_error():
         == get_message("INTERNAL_ERROR", "en")
     )
 
-
 def test_legacy_messages_dictionary_remains_available():
     assert MESSAGES["MEASURE_NOT_MAPPED"]
     assert MESSAGES["NO_RESULT"]
+
+def test_schema_no_valid_tables_has_both_languages():
+
+    assert get_message(
+        "SCHEMA_NO_VALID_TABLES", "ar"
+    ) != get_message(
+        "SCHEMA_NO_VALID_TABLES", "en"
+    )

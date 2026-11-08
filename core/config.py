@@ -120,7 +120,7 @@ AGGREGATION_KEYWORDS = {
         "how many",
         "عدد",
         "كم",
-        "كمية",
+
     ],
 }
 

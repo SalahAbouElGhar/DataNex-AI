@@ -1,6 +1,22 @@
 from schema.schema_utils import (
     get_column_owner
     )
+from math import isfinite
+from core.sql_rules import (
+    SUPPORTED_HAVING_AGGREGATION_FUNCTIONS,
+    SUPPORTED_COMPARISON_OPERATORS,
+    SUPPORTED_LIMIT_STRATEGY_TYPES,
+    SUPPORTED_LEGACY_RELATIVE_PERIODS,
+    SUPPORTED_CALENDAR_RELATIVE_PERIODS,
+    SUPPORTED_RELATIVE_OFFSETS
+)
+
+class SQLCompilationError(ValueError):
+
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
 #--------------------------------------------------
 def compile_select_ast(
     ast,
@@ -85,15 +101,32 @@ def compile_from_ast(
 # --------------------------------------------------
 
 def compile_where_condition(node, schema, alias_map):
-    if node["type"] == "logical":
+
+    if not isinstance(node, dict):
+        raise SQLCompilationError(
+            "SQL_INVALID_LOGICAL_CONDITION"
+        )
+
+    if node.get("type") == "logical":
+
         operator = node.get("operator")
 
         if operator not in {"AND", "OR"}:
-            return None
+            raise SQLCompilationError(
+                "SQL_UNSUPPORTED_LOGICAL_OPERATOR"
+            )
+
+        conditions = node.get("conditions")
+
+        if not isinstance(conditions, list) or not conditions:
+            raise SQLCompilationError(
+                "SQL_EMPTY_LOGICAL_CONDITIONS"
+            )
 
         parts = []
 
-        for condition in node.get("conditions", []):
+        for condition in conditions:
+
             part = compile_where_condition(
                 condition,
                 schema,
@@ -101,12 +134,11 @@ def compile_where_condition(node, schema, alias_map):
             )
 
             if part is None:
-                return None
+                raise SQLCompilationError(
+                    "SQL_INVALID_LOGICAL_CONDITION"
+                )
 
             parts.append(part)
-
-        if not parts:
-            return None
 
         return "(" + f" {operator} ".join(parts) + ")"
 
@@ -115,29 +147,35 @@ def compile_where_condition(node, schema, alias_map):
         operator = node["operator"]
         value = node["value"]
 
-        allowed_operators = {
-            "=", "!=", "<>", ">", "<", ">=", "<="
-        }
-
-        if operator not in allowed_operators:
-            return None
+        if operator not in SUPPORTED_COMPARISON_OPERATORS:
+            raise SQLCompilationError(
+                "SQL_UNSUPPORTED_COMPARISON_OPERATOR"
+            )
 
         owner = get_column_owner(column, schema)
 
         if owner is None:
-            return None
+            raise SQLCompilationError(
+                "SQL_UNKNOWN_COLUMN"
+            )
 
         alias = alias_map.get(owner)
 
         if not alias:
-            return None
+            raise SQLCompilationError(
+                "SQL_ALIAS_NOT_FOUND"
+            )
 
-        if not isinstance(value, (int, float)):
-            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise SQLCompilationError(
+                "SQL_UNSUPPORTED_COMPARISON_VALUE"
+            )
 
         return f"{alias}.{column} {operator} {value}"
 
-    return None
+    raise SQLCompilationError(
+        "SQL_UNSUPPORTED_WHERE_NODE"
+    )
 
 # -----------------------------------------------------
 def compile_where_ast(
@@ -147,7 +185,15 @@ def compile_where_ast(
 ):
     where_parts = []
     for node in ast["where"]:
-        if node["type"] in {"comparison", "logical"}:
+
+        if not isinstance(node, dict):
+            raise SQLCompilationError(
+                "SQL_UNSUPPORTED_WHERE_NODE"
+            )
+
+        node_type = node.get("type")
+
+        if node_type in {"comparison", "logical"}:
             condition_sql = compile_where_condition(
                 node,
                 schema,
@@ -158,19 +204,97 @@ def compile_where_ast(
                 where_parts.append(condition_sql)
 
 
-        elif node["type"] == "relative_period":
+        elif node_type == "relative_period":
+
+            # Validate required fields before accessing them.
+
+            required_fields = {
+                "column",
+                "period",
+                "offset",
+            }
+
+            if not required_fields.issubset(node):
+                raise SQLCompilationError(
+                    "SQL_INVALID_RELATIVE_PERIOD"
+                )
 
             column = node["column"]
             period = node["period"]
             offset = node["offset"]
             range_type = node.get("range_type")
 
+            # --------------------------------
+            # VALIDATE FIELD TYPES AND VALUES
+            # --------------------------------
+
+            if not isinstance(column, str) or not column.strip():
+                raise SQLCompilationError(
+                    "SQL_INVALID_RELATIVE_PERIOD"
+                )
+
+            if not isinstance(period, str) or not period.strip():
+                raise SQLCompilationError(
+                    "SQL_INVALID_RELATIVE_PERIOD"
+                )
+
+            if isinstance(offset, bool) or not isinstance(offset, int):
+                raise SQLCompilationError(
+                    "SQL_INVALID_RELATIVE_PERIOD"
+                )
+
+            # --------------------------------
+            # VALIDATE SUPPORTED PERIODS
+            # --------------------------------
+
+            if range_type is None:
+
+                allowed_periods = SUPPORTED_LEGACY_RELATIVE_PERIODS
+
+            elif (
+                isinstance(range_type, str)
+                and range_type.strip().lower() == "calendar"
+            ):
+
+                allowed_periods = SUPPORTED_CALENDAR_RELATIVE_PERIODS
+
+            else:
+
+                raise SQLCompilationError(
+                    "SQL_UNSUPPORTED_RELATIVE_RANGE_TYPE"
+                )
+
+
+            if period not in allowed_periods:
+
+                raise SQLCompilationError(
+                    "SQL_UNSUPPORTED_RELATIVE_PERIOD"
+                )
+            # --------------------------------
+            # VALIDATE SUPPORTED OFFSETS
+            # --------------------------------
+            if offset not in SUPPORTED_RELATIVE_OFFSETS:
+
+                raise SQLCompilationError(
+                    "SQL_UNSUPPORTED_RELATIVE_OFFSET"
+                )
             owner = get_column_owner(
                 column,
                 schema,
             )
 
+            if owner is None:
+                raise SQLCompilationError(
+                    "SQL_UNKNOWN_COLUMN"
+                )
+
             alias = alias_map.get(owner)
+
+            if not alias:
+                raise SQLCompilationError(
+                    "SQL_ALIAS_NOT_FOUND"
+                )
+
             date_condition = None
             date_column = f"{alias}.{column}"
 
@@ -280,6 +404,10 @@ def compile_where_ast(
             if date_condition:
 
                 where_parts.append(date_condition)
+        else:
+            raise SQLCompilationError(
+                "SQL_UNSUPPORTED_WHERE_NODE"
+            )
 
     if not where_parts:
         return ""
@@ -333,6 +461,14 @@ def compile_having_ast(
         []
     )
 
+    # Validate HAVING collection structure.
+
+    if not isinstance(having_nodes, list):
+        raise SQLCompilationError(
+            "SQL_INVALID_HAVING_NODE_LIST"
+        )
+
+    # An empty list means no HAVING condition.
     if not having_nodes:
         return ""
 
@@ -340,19 +476,90 @@ def compile_having_ast(
 
     for node in having_nodes:
 
+        # Validate HAVING node structure.
+
+        if not isinstance(node, dict):
+            raise SQLCompilationError(
+                "SQL_INVALID_HAVING_CONDITION"
+            )
+
+        required_fields = {
+            "function",
+            "column",
+            "operator",
+            "value",
+        }
+
+        if not required_fields.issubset(node):
+            raise SQLCompilationError(
+                "SQL_INVALID_HAVING_CONDITION"
+            )
+
+        # Validate aggregation function.
+
+        function = node["function"]
+
+        if (
+            not isinstance(function, str)
+            or function.strip().upper()
+            not in SUPPORTED_HAVING_AGGREGATION_FUNCTIONS
+        ):
+            raise SQLCompilationError(
+                "SQL_UNSUPPORTED_HAVING_FUNCTION"
+            )
+
+        function = function.strip().upper()
+
+        # Validate comparison operator.
+
+        operator = node["operator"]
+
+        if (
+            not isinstance(operator, str)
+            or operator not in SUPPORTED_COMPARISON_OPERATORS
+        ):
+            raise SQLCompilationError(
+                "SQL_UNSUPPORTED_HAVING_OPERATOR"
+            )
+
+        # Validate HAVING comparison value.
+
+        value = node["value"]
+
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or (
+                isinstance(value, float)
+                and not isfinite(value)
+            )
+        ):
+            raise SQLCompilationError(
+                "SQL_INVALID_HAVING_VALUE"
+            )
+
         owner = get_column_owner(
             node["column"],
             schema
         )
 
+        if owner is None:
+            raise SQLCompilationError(
+                "SQL_UNKNOWN_COLUMN"
+            )
+
         alias = alias_map.get(owner)
 
+        if not alias:
+            raise SQLCompilationError(
+                "SQL_ALIAS_NOT_FOUND"
+            )
         parts.append(
-            f"{node['function']}("
+            f"{function}("
             f"{alias}.{node['column']}"
             f") "
-            f"{node['operator']} "
-            f"{node['value']}"
+            f"{operator} "
+            f"{value}"
         )
 
     return (
@@ -411,34 +618,70 @@ def compile_limit_ast(ast):
 
     limit_node = ast.get("limit")
 
-    if not limit_node:
+    # No LIMIT is a valid state.
+    if limit_node is None:
         return ""
+
+
+    # Validate LIMIT node structure.
+    if (
+        not isinstance(limit_node, dict)
+        or not {"type", "count"}.issubset(limit_node)
+    ):
+        raise SQLCompilationError(
+            "SQL_INVALID_LIMIT_NODE"
+        )
+
+    # Validate supported LIMIT type.
+
+    limit_type = limit_node["type"]
+
+    if limit_type not in SUPPORTED_LIMIT_STRATEGY_TYPES:
+        raise SQLCompilationError(
+            "SQL_UNSUPPORTED_LIMIT_TYPE"
+        )
+
+    # Validate LIMIT count.
+
+    count = limit_node["count"]
+
+    if (
+        isinstance(count, bool)
+        or not isinstance(count, int)
+        or count <= 0
+    ):
+        raise SQLCompilationError(
+            "SQL_INVALID_LIMIT_COUNT"
+        )
+
 
     if limit_node["type"] == "top_n":
 
         return (
-            f"FIRST {limit_node['count']}"
+            f"FIRST {count}"
         )
 
     elif limit_node["type"] == "bottom_n":
 
         return (
-            f"FIRST {limit_node['count']}"
+            f"FIRST {count}"
         )
 
     elif limit_node["type"] == "latest_n":
 
         return (
-            f"FIRST {limit_node['count']}"
+            f"FIRST {count}"
         )
 
     elif limit_node["type"] == "first_n":
 
         return (
-            f"FIRST {limit_node['count']}"
+            f"FIRST {count}"
         )
 
-    return ""
+    raise SQLCompilationError(
+        "SQL_UNSUPPORTED_LIMIT_TYPE"
+    )
 #--------------------------------------------------
 def compile_join_ast(
     joins,

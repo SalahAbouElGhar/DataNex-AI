@@ -196,16 +196,53 @@ def build_order_by_ast(query_plan):
 #----------------------------------------------------
 def build_limit_ast(query_plan):
 
-    limit_strategy = query_plan.get(
-        "limit_strategy"
-    )
-
-    if not limit_strategy:
+    # No LIMIT requested is a valid state.
+    if (
+        "limit_strategy" not in query_plan
+        or query_plan["limit_strategy"] is None
+    ):
         return None
 
+    limit_strategy = query_plan["limit_strategy"]
+
+    # Validate strategy structure.
+    if not isinstance(limit_strategy, dict):
+        raise ValueError("INVALID_LIMIT_STRATEGY")
+
+    required_fields = {"type", "limit"}
+
+    if not required_fields.issubset(limit_strategy):
+        raise ValueError("INVALID_LIMIT_STRATEGY")
+
+    # Validate strategy type.
+    limit_type = limit_strategy["type"]
+
+    allowed_types = {
+        "top_n",
+        "bottom_n",
+        "latest_n",
+        "first_n",
+    }
+
+    if (
+        not isinstance(limit_type, str)
+        or limit_type not in allowed_types
+    ):
+        raise ValueError("INVALID_LIMIT_STRATEGY")
+
+    # Validate limit count.
+    count = limit_strategy["limit"]
+
+    if (
+        isinstance(count, bool)
+        or not isinstance(count, int)
+        or count <= 0
+    ):
+        raise ValueError("INVALID_LIMIT_STRATEGY")
+
     return {
-        "type": limit_strategy["type"],
-        "count": limit_strategy["limit"]
+        "type": limit_type,
+        "count": count,
     }
 #----------------------------------------------------
 def build_having_ast(query_plan):
@@ -214,11 +251,11 @@ def build_having_ast(query_plan):
         "having_condition"
     )
 
-    if not having_condition:
+    # None means no HAVING was requested.
+    if having_condition is None:
         return []
 
     return [having_condition]
-
 #----------------------------------------------------
 def build_ast(query_plan):
 
@@ -239,17 +276,7 @@ def build_ast(query_plan):
 
     ast["group_by"] = build_group_by_ast(query_plan)
 
-    ast["having"] = []
-
-    having_condition = query_plan.get(
-        "having_condition"
-    )
-
-    if having_condition:
-
-        ast["having"].append(
-            having_condition
-        )
+    ast["having"] = build_having_ast(query_plan)
 
     ast["order_by"] = build_order_by_ast(query_plan)
 

@@ -103,30 +103,6 @@ normalized_measures
 
 
 # --------------------------------------------------
-# Expected Behavior
-# --------------------------------------------------
-
-# normalized_prompt =
-# "show production by factory"
-#
-# normalized_measures =
-# {
-# "production": "qty",
-# "sales": "sales_amt"
-# }
-#
-# ->
-#
-# "production"
-
-# normalized_prompt =
-# "show factory by date"
-#
-# ->
-#
-# None
-
-# --------------------------------------------------
 # Step 3 : Business Synonym Matching
 # --------------------------------------------------
 def find_synonym_measure_matches(
@@ -200,50 +176,6 @@ def find_synonym_measure_matches(
 
     return matched_measures
 
-# --------------------------------------------------
-# Expected Behavior
-# --------------------------------------------------
-
-# measure_synonyms = {
-# "sales": [
-#   "sales",
-#   "revenue",
-#   "income"
-#   ],
-
-# "production": [
-#   "production",
-#   "output"
-#   ]
-# }
-
-# normalized_prompt =
-# "show revenue by customer"
-#
-# ->
-#
-# ["sales"]
-
-# normalized_prompt =
-# "show output by factory"
-#
-# ->
-#
-# ["production"]
-
-# normalized_prompt =
-# "show factory by date"
-#
-# ->
-#
-# []
-
-# normalized_prompt =
-# "show revenue and production"
-#
-# ->
-#
-# ["sales","production"]
 # ---------------------------------------------------------
 def calculate_measure_evidence(
     normalized_prompt,
@@ -340,6 +272,8 @@ def evaluate_measure_candidates(
         scores.values()
     )
 
+    if max_score <= 0:
+        return None
     # --------------------------------------------------
     # Best Candidates
     # --------------------------------------------------
@@ -453,17 +387,3 @@ def resolve_requested_measure(
     # --------------------------------------------------
 
     return None
-
-#Normalize
-#    ↓
-#Exact Match
-#    ├── found → return
-#    ↓
-#Synonym Matching
-#    ↓
-#matched_measures
-#    ↓
-#Candidate Resolution
-#    ├── 0 → Step 5 → None
-#    ├── 1 → return
-#    └── >1 → Evaluation later

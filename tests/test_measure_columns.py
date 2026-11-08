@@ -4,6 +4,7 @@ from schema.schema_utils import (
     extract_measure_columns,
     resolve_measure_column,
 )
+from reasoning.measure_reasoning import evaluate_measure_candidates
 
 def test_configured_measure_column_is_detected_without_keyword():
     columns = [
@@ -124,6 +125,42 @@ def test_resolve_measure_column_returns_none_when_unmatched():
             }
         },
         domain_name="hr",
+    )
+
+    assert result is None
+def test_evaluate_measure_candidates_returns_none_when_no_evidence():
+    result = evaluate_measure_candidates(
+        normalized_prompt="production report",
+        candidates=["production"],
+        measure_synonyms={
+            "production": ["manufacturing", "output"],
+        },
+    )
+
+    assert result is None
+
+
+def test_evaluate_measure_candidates_returns_unique_best_candidate():
+    result = evaluate_measure_candidates(
+        normalized_prompt="total production",
+        candidates=["production", "sales"],
+        measure_synonyms={
+            "production": ["production", "output"],
+            "sales": ["revenue", "sales"],
+        },
+    )
+
+    assert result == "production"
+
+
+def test_evaluate_measure_candidates_returns_none_when_scores_are_tied():
+    result = evaluate_measure_candidates(
+        normalized_prompt="production sales",
+        candidates=["production", "sales"],
+        measure_synonyms={
+            "production": ["production"],
+            "sales": ["sales"],
+        },
     )
 
     assert result is None

@@ -594,3 +594,13 @@ def test_arabic_bottom_n_with_explicit_minimum_measure_preserves_min():
 
     assert "min(pt.qty) as minimum_qty" in normalized
     assert "order by minimum_qty asc" in normalized
+
+def test_ambiguous_aggregation_does_not_default_to_sum():
+
+    query_plan = build_query_plan(
+        "average production and maximum sales by factory",
+        TEST_PRODUCTION_SCHEMA,
+    )
+
+    assert query_plan["intent"] == "report"
+    assert query_plan["aggregation_function"] is None

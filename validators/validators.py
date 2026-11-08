@@ -1,5 +1,14 @@
 import re
 from core.messages import get_message
+from core.sql_rules import (
+    SUPPORTED_HAVING_AGGREGATION_FUNCTIONS,
+    SUPPORTED_COMPARISON_OPERATORS,
+    SUPPORTED_LIMIT_STRATEGY_TYPES,
+    SUPPORTED_LEGACY_RELATIVE_PERIODS,
+    SUPPORTED_CALENDAR_RELATIVE_PERIODS,
+    SUPPORTED_RELATIVE_OFFSETS,
+)
+
 # -----------------------------------------------
 def validate_prompt(prompt, language="ar"):
     if not isinstance(prompt, str):
@@ -149,6 +158,283 @@ def validate_query_plan(query_plan):
     if not required_tables:
         errors.append("No required tables found")
 
+    # --------------------------------------------
+    # Validate limit strategy
+    # --------------------------------------------
+
+    limit_strategy = query_plan.get("limit_strategy")
+
+    # None means no LIMIT was requested.
+    if limit_strategy is not None:
+
+        if not isinstance(limit_strategy, dict):
+
+            errors.append(
+                "'limit_strategy' must be a dictionary or None"
+            )
+
+        else:
+
+            limit_type = limit_strategy.get("type")
+
+            if (
+                not isinstance(limit_type, str)
+                or not limit_type.strip()
+            ):
+                errors.append(
+                    "'limit_strategy.type' must be a non-empty string"
+                )
+
+            elif limit_type not in SUPPORTED_LIMIT_STRATEGY_TYPES:
+
+                errors.append(
+                    "'limit_strategy.type' is not supported"
+                )
+
+            count = limit_strategy.get("limit")
+
+            if (
+                isinstance(count, bool)
+                or not isinstance(count, int)
+                or count <= 0
+            ):
+                errors.append(
+                    "'limit_strategy.limit' must be a positive integer"
+                )
+    # --------------------------------------------
+    # Validate HAVING condition
+    # --------------------------------------------
+
+    having_condition = query_plan.get("having_condition")
+
+    # None means no HAVING condition was requested.
+    if having_condition is not None:
+
+        if not isinstance(having_condition, dict):
+
+            errors.append(
+                "'having_condition' must be a dictionary or None"
+            )
+
+        else:
+
+            required_having_fields = {
+                "function",
+                "column",
+                "operator",
+                "value",
+            }
+
+            missing_fields = (
+                required_having_fields
+                - having_condition.keys()
+            )
+
+            if missing_fields:
+
+                errors.append(
+                    "HAVING condition is missing required fields: "
+                    + ", ".join(sorted(missing_fields))
+                )
+
+            else:
+
+                # Validate required text fields.
+
+                for field in (
+                    "function",
+                    "column",
+                    "operator",
+                ):
+                    # Validate supported HAVING aggregation function.
+
+                    function = having_condition["function"]
+
+                    if (
+                        isinstance(function, str)
+                        and function.strip()
+                    ):
+
+                        if function.strip().upper() not in SUPPORTED_HAVING_AGGREGATION_FUNCTIONS:
+                            errors.append(
+                                "HAVING function is not supported"
+                            )
+
+                    # Validate supported HAVING comparison operator.
+
+                    operator = having_condition["operator"]
+
+                    if (
+                        isinstance(operator, str)
+                        and operator.strip()
+                        and operator not in SUPPORTED_COMPARISON_OPERATORS
+                    ):
+                        errors.append(
+                            "HAVING comparison operator is not supported"
+                        )
+
+                    field_value = having_condition[field]
+
+                    if (
+                        not isinstance(field_value, str)
+                        or not field_value.strip()
+                    ):
+
+                        errors.append(
+                            f"HAVING condition '{field}' "
+                            "must be a non-empty string"
+                        )
+
+    # --------------------------------------------
+    # Validate time_filter
+    # --------------------------------------------
+
+    time_filter = query_plan.get("time_filter")
+
+    # None means no time constraint was requested.
+    if time_filter is not None:
+
+        if not isinstance(time_filter, dict):
+
+            errors.append(
+                "'time_filter' must be a dictionary or None"
+            )
+
+        else:
+
+            required_time_fields = {
+                "type",
+                "period",
+                "offset",
+            }
+
+            missing_fields = (
+                required_time_fields
+                - time_filter.keys()
+            )
+
+            if missing_fields:
+
+                errors.append(
+                    "Time filter is missing required fields: "
+                    + ", ".join(sorted(missing_fields))
+                )
+
+            else:
+
+                # --------------------------------
+                # VALIDATE TYPE
+                # --------------------------------
+
+                filter_type = time_filter["type"]
+
+                if (
+                    not isinstance(filter_type, str)
+                    or filter_type != "relative_period"
+                ):
+                    errors.append(
+                        "Time filter type is not supported"
+                    )
+
+                # --------------------------------
+                # VALIDATE RANGE TYPE
+                # --------------------------------
+
+                range_type = time_filter.get("range_type")
+
+                if range_type is None:
+
+                    allowed_periods = (
+                        SUPPORTED_LEGACY_RELATIVE_PERIODS
+                    )
+
+                elif (
+                    isinstance(range_type, str)
+                    and range_type.strip().lower() == "calendar"
+                ):
+
+                    allowed_periods = (
+                        SUPPORTED_CALENDAR_RELATIVE_PERIODS
+                    )
+
+                else:
+
+                    allowed_periods = None
+
+                    errors.append(
+                        "Time filter range_type is not supported"
+                    )
+
+                # --------------------------------
+                # VALIDATE PERIOD
+                # --------------------------------
+
+                period = time_filter["period"]
+
+                if (
+                    not isinstance(period, str)
+                    or not period.strip()
+                ):
+
+                    errors.append(
+                        "Time filter period must be a non-empty string"
+                    )
+
+                elif (
+                    allowed_periods is not None
+                    and period not in allowed_periods
+                ):
+
+                    errors.append(
+                        "Time filter period is not supported"
+                    )
+
+                # --------------------------------
+                # VALIDATE OFFSET
+                # --------------------------------
+
+                offset = time_filter["offset"]
+
+                if (
+                    isinstance(offset, bool)
+                    or not isinstance(offset, int)
+                ):
+
+                    errors.append(
+                        "Time filter offset must be an integer"
+                    )
+
+                elif offset not in SUPPORTED_RELATIVE_OFFSETS:
+
+                    errors.append(
+                        "Time filter offset is not supported"
+                    )
+
+                # --------------------------------
+                # VALIDATE DATE COLUMNS
+                # --------------------------------
+
+                date_columns = query_plan.get(
+                    "date_columns"
+                )
+
+                if (
+                    not isinstance(date_columns, list)
+                    or not date_columns
+                ):
+
+                    errors.append(
+                        "Time filter requires at least one date column"
+                    )
+
+                elif (
+                    not isinstance(date_columns[0], str)
+                    or not date_columns[0].strip()
+                ):
+
+                    errors.append(
+                        "Time filter date column must be a non-empty string"
+                    )
     # --------------------------------------------
     # Validation result
     # --------------------------------------------

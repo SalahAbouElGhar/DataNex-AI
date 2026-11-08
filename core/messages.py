@@ -65,6 +65,11 @@ MESSAGES_BY_LANGUAGE = {
         "PROMPT_INJECTION_BLOCKED": (
             "تم رفض الطلب لأنه قد يحتوي على تعليمات غير آمنة."
         ),
+        "SCHEMA_NO_VALID_TABLES": (
+            "لم يتم العثور على جداول صالحة في تعريف قاعدة البيانات. يرجى مراجعة معلومات الـSchema."
+        ),
+        "SCHEMA_TABLE_WITHOUT_COLUMNS":
+            "يوجد جدول واحد أو أكثر دون أعمدة محددة. يرجى تقديم أسماء الأعمدة لكل جدول.",
     },
 
     "en": {
@@ -128,6 +133,11 @@ MESSAGES_BY_LANGUAGE = {
         "PROMPT_INJECTION_BLOCKED": (
             "The request was rejected because it may contain unsafe instructions."
         ),
+        "SCHEMA_NO_VALID_TABLES": (
+            "No valid tables were found in the supplied schema. Please check the schema information."
+        ),
+        "SCHEMA_TABLE_WITHOUT_COLUMNS":
+            "One or more tables have no defined columns. Please provide the column names for each table.",
     },
 }
 

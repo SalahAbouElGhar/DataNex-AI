@@ -132,3 +132,311 @@ def test_validate_query_plan_rejects_unmapped_required_measure():
         )
         for error in result["errors"]
     )
+def make_valid_query_plan():
+
+    return {
+        "dimensions": [],
+        "measures": [],
+        "required_tables": ["employee_tbl"],
+        "has_aggregation": False,
+    }
+def test_validate_query_plan_accepts_missing_limit_strategy():
+
+    query_plan = make_valid_query_plan()
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+def test_validate_query_plan_accepts_valid_limit_strategy():
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["limit_strategy"] = {
+        "type": "top_n",
+        "limit": 10,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+@pytest.mark.parametrize(
+    "limit_strategy",
+    [
+        {},
+        [],
+        "top_n",
+        False,
+        {"type": "top_n"},
+        {"limit": 10},
+        {"type": "unknown_limit", "limit": 10},
+        {"type": "top_n", "limit": 0},
+        {"type": "top_n", "limit": -5},
+        {"type": "top_n", "limit": "10"},
+        {"type": "top_n", "limit": None},
+        {"type": "top_n", "limit": True},
+        {"type": "top_n", "limit": 10.0},
+    ]
+)
+
+def test_validate_query_plan_rejects_invalid_limit_strategy(
+    limit_strategy
+):
+
+    query_plan = make_valid_query_plan()
+    query_plan["limit_strategy"] = limit_strategy
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+
+def test_validate_query_plan_accepts_valid_having_condition():
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["having_condition"] = {
+        "function": "SUM",
+        "column": "salary",
+        "operator": ">",
+        "value": 1000,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+
+@pytest.mark.parametrize(
+    "having_condition",
+    [
+        {},
+        [],
+        "",
+        False,
+        "invalid",
+        123,
+    ]
+)
+def test_validate_query_plan_rejects_invalid_having_condition(
+    having_condition
+):
+
+    query_plan = make_valid_query_plan()
+    query_plan["having_condition"] = having_condition
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+
+@pytest.mark.parametrize(
+    "missing_field",
+    [
+        "function",
+        "column",
+        "operator",
+        "value",
+    ]
+)
+def test_validate_query_plan_rejects_incomplete_having_condition(
+    missing_field
+):
+
+    condition = {
+        "function": "SUM",
+        "column": "salary",
+        "operator": ">",
+        "value": 1000,
+    }
+
+    condition.pop(missing_field)
+
+    query_plan = make_valid_query_plan()
+    query_plan["having_condition"] = condition
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+def test_validate_query_plan_rejects_unsupported_having_function():
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["having_condition"] = {
+        "function": "UNKNOWN_FUNC",
+        "column": "salary",
+        "operator": ">",
+        "value": 1000,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+
+    assert any(
+        "function" in error.lower()
+        for error in result["errors"]
+    )
+@pytest.mark.parametrize(
+    "operator",
+    [
+        "LIKE",
+        "XOR",
+        "BETWEEN",
+        "IN",
+    ]
+)
+def test_validate_query_plan_rejects_unsupported_having_operator(
+    operator
+):
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["having_condition"] = {
+        "function": "SUM",
+        "column": "salary",
+        "operator": operator,
+        "value": 1000,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+
+    assert any(
+        "operator" in error.lower()
+        for error in result["errors"]
+    )
+def test_validate_query_plan_accepts_legacy_time_filter():
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["date_columns"] = ["prod_date"]
+
+    query_plan["time_filter"] = {
+        "type": "relative_period",
+        "period": "day",
+        "offset": 0,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+def test_validate_query_plan_accepts_calendar_time_filter():
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["date_columns"] = ["prod_date"]
+
+    query_plan["time_filter"] = {
+        "type": "relative_period",
+        "period": "month",
+        "offset": -1,
+        "range_type": "calendar",
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+def test_validate_query_plan_accepts_missing_time_filter():
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["time_filter"] = None
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+@pytest.mark.parametrize(
+    "time_filter",
+    [
+        {},
+        [],
+        "",
+        False,
+        "invalid",
+        123,
+    ]
+)
+def test_validate_query_plan_rejects_invalid_time_filter(
+    time_filter
+):
+
+    query_plan = make_valid_query_plan()
+    query_plan["time_filter"] = time_filter
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+@pytest.mark.parametrize(
+    "missing_field",
+    [
+        "type",
+        "period",
+        "offset",
+    ]
+)
+def test_validate_query_plan_rejects_incomplete_time_filter(
+    missing_field
+):
+
+    time_filter = {
+        "type": "relative_period",
+        "period": "day",
+        "offset": 0,
+    }
+
+    time_filter.pop(missing_field)
+
+    query_plan = make_valid_query_plan()
+    query_plan["date_columns"] = ["prod_date"]
+    query_plan["time_filter"] = time_filter
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+@pytest.mark.parametrize(
+    "field, invalid_value",
+    [
+        ("type", "unknown_type"),
+        ("period", "week"),
+        ("period", []),
+        ("offset", -5),
+        ("offset", "0"),
+        ("offset", True),
+        ("offset", 0.0),
+        ("range_type", "weekly"),
+        ("range_type", []),
+    ]
+)
+def test_validate_query_plan_rejects_unsupported_time_filter_values(
+    field,
+    invalid_value
+):
+
+    time_filter = {
+        "type": "relative_period",
+        "period": "day",
+        "offset": 0,
+    }
+
+    time_filter[field] = invalid_value
+
+    query_plan = make_valid_query_plan()
+    query_plan["date_columns"] = ["prod_date"]
+    query_plan["time_filter"] = time_filter
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+def test_validate_query_plan_rejects_time_filter_without_date_columns():
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["time_filter"] = {
+        "type": "relative_period",
+        "period": "day",
+        "offset": 0,
+    }
+
+    query_plan["date_columns"] = []
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
