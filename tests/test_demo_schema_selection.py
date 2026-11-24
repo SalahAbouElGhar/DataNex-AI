@@ -2,8 +2,14 @@
 import pytest
 import ai.ai_engine as ai_engine
 import schema.schema_utils as schema_utils
-from ai.ai_engine import select_demo_schema, get_active_schema
+from ai.ai_engine import (
+    select_demo_schema,
+    get_active_schema,
+    save_user_schema,
+    get_active_schema,
+    )
 from core.config import DEMO_SCHEMAS
+from core.result import ResultStatus
 from core.column_aliases import get_column_aliases
 from reasoning.sql_reasoning import (
     build_query_plan,
@@ -21,9 +27,18 @@ from compiler.ast_compiler import compile_sql_ast
         ("تقرير الرواتب", "hr_demo"),
     ],
 )
-def test_select_demo_schema_by_domain(prompt, expected_schema):
-    assert select_demo_schema(prompt) == expected_schema
+def test_select_demo_schema_by_domain(
+    prompt,
+    expected_schema,
+    monkeypatch
+):
+    monkeypatch.setattr(
+        ai_engine,
+        "ENABLE_DEMO_SCHEMA_FALLBACK",
+        True
+    )
 
+    assert select_demo_schema(prompt) == expected_schema
 
 def test_selected_demo_schema_exists():
     for schema_name in (
@@ -417,3 +432,263 @@ department_name
 
     finally:
         ai_engine.sessions.pop(session_id, None)
+
+def test_get_session_creates_new_session():
+    session_id = "test_new_session"
+
+    ai_engine.sessions.pop(session_id, None)
+
+    try:
+        session = ai_engine.get_session(session_id)
+
+        assert session == {
+            "history": [],
+            "user_schema": None,
+        }
+
+        assert session_id in ai_engine.sessions
+
+    finally:
+        ai_engine.sessions.pop(session_id, None)
+
+
+def test_get_session_returns_existing_session():
+    session_id = "test_existing_session"
+
+    ai_engine.sessions.pop(session_id, None)
+
+    try:
+        first_session = ai_engine.get_session(session_id)
+        first_session["history"].append({
+            "role": "user",
+            "content": "test",
+        })
+
+        second_session = ai_engine.get_session(session_id)
+
+        assert second_session is first_session
+        assert len(second_session["history"]) == 1
+
+    finally:
+        ai_engine.sessions.pop(session_id, None)
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "table name prod_tbl",
+        "show columns for employees",
+        "column names: id, name",
+        "employee fields",
+        "TABLE NAME prod_tbl",
+    ],
+)
+def test_extract_schema_from_prompt_detects_schema(prompt):
+    assert ai_engine.extract_schema_from_prompt(prompt) == prompt
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "show production report",
+        "total sales today",
+        "salary by department",
+        "",
+    ],
+)
+def test_extract_schema_from_prompt_returns_none(prompt):
+    assert ai_engine.extract_schema_from_prompt(prompt) is None
+
+def test_save_user_schema_saves_schema_and_clears_history():
+    session = {
+        "history": [
+            {"role": "user", "content": "old question"},
+            {"role": "assistant", "content": "old answer"},
+        ],
+        "user_schema": None,
+    }
+
+    prompt = """
+table name prod_tbl
+columns
+factory_id
+prod_id
+qty
+"""
+
+    result = ai_engine.save_user_schema(session, prompt)
+
+    assert result is True
+    assert session["user_schema"] == prompt
+    assert session["history"] == []
+
+
+def test_save_user_schema_returns_false_without_changing_session():
+    session = {
+        "history": [
+            {"role": "user", "content": "old question"},
+        ],
+        "user_schema": None,
+    }
+
+    prompt = "total production by factory"
+
+    original_history = session["history"].copy()
+
+    result = ai_engine.save_user_schema(session, prompt)
+
+    assert result is False
+    assert session["user_schema"] is None
+    assert session["history"] == original_history
+
+def test_get_active_schema_returns_none_when_no_schema_available(
+    monkeypatch,
+):
+    session = {
+        "user_schema": None,
+    }
+
+    monkeypatch.setattr(
+        ai_engine,
+        "select_demo_schema",
+        lambda prompt: None,
+    )
+
+    assert ai_engine.get_active_schema(
+        session,
+        "show records",
+    ) is None
+
+def test_get_active_schema_uses_demo_schema_when_user_schema_missing(monkeypatch):
+    expected_schema = "table name sales_tbl\ncolumn names id, amount"
+
+    monkeypatch.setattr(
+        ai_engine,
+        "select_demo_schema",
+        lambda prompt: "test_demo"
+    )
+
+    monkeypatch.setattr(
+        ai_engine,
+        "DEMO_SCHEMAS",
+        {
+            "test_demo": {
+                "schema": expected_schema
+            }
+        }
+    )
+
+    session = {"user_schema": None}
+
+    result = ai_engine.get_active_schema(session, "sales report")
+
+    assert result == expected_schema
+
+def test_ask_ai_returns_schema_required_without_active_schema(monkeypatch):
+    session_id = "test_missing_schema"
+
+    ai_engine.sessions.pop(session_id, None)
+
+    def fail_if_called(*args, **kwargs):
+        pytest.fail("create_query_plan should not be called without schema")
+
+    monkeypatch.setattr(
+        ai_engine,
+        "create_query_plan",
+        fail_if_called
+    )
+
+    try:
+        result = ai_engine.ask_ai(
+            prompt="show me a report",
+            session_id=session_id
+        )
+
+        assert result.status == ResultStatus.NEEDS_INPUT
+        assert result.code == "SCHEMA_REQUIRED"
+        assert result.stage == "schema_check"
+
+    finally:
+        ai_engine.sessions.pop(session_id, None)
+def test_production_demo_schema_contains_factory_name():
+    schema = parse_multi_table_schema(
+        DEMO_SCHEMAS["production_demo"]["schema"]
+    )
+
+    assert "factory_name" in schema["tables"]["prod_tbl"]
+
+def test_production_query_plan_resolves_factory_display_column():
+    schema = parse_multi_table_schema(
+        DEMO_SCHEMAS["production_demo"]["schema"]
+    )
+
+    query_plan = build_query_plan(
+        "production report order by factory name",
+        schema,
+    )
+
+    assert query_plan["order_strategy"] == {
+        "type": "column",
+        "column": "factory_name",
+        "direction": "ASC",
+    }
+
+def test_user_schema_without_factory_name_does_not_use_display_column():
+    user_schema = """
+    table prod_tbl
+    columns
+    factory_id
+    prod_id
+    prod_date
+    qty
+    """
+
+    schema = parse_multi_table_schema(user_schema)
+
+    query_plan = build_query_plan(
+        "production report order by factory name",
+        schema,
+    )
+
+    assert query_plan["order_strategy"] is None
+def test_user_schema_without_factory_id_does_not_use_semantic_column():
+
+    user_schema = """
+    table prod_tbl
+    columns
+    prod_id
+    prod_date
+    qty
+    """
+
+    schema = parse_multi_table_schema(user_schema)
+
+    query_plan = build_query_plan(
+        "production report order by factory",
+        schema,
+    )
+
+    assert query_plan["order_strategy"] is None
+def test_production_query_plan_orders_by_factory_semantic_column():
+
+    query_plan, _, _ = compile_demo_sql(
+        "production report order by factory",
+        "production_demo"
+    )
+
+    assert query_plan["order_strategy"] == {
+        "type": "column",
+        "column": "factory_id",
+        "direction": "ASC"
+    }
+def test_production_query_plan_orders_by_factory_descending():
+
+    query_plan, _, _ = compile_demo_sql(
+        "production report order by factory descending",
+        "production_demo"
+    )
+
+    assert query_plan["order_strategy"] == {
+        "type": "column",
+        "column": "factory_id",
+        "direction": "DESC"
+    }

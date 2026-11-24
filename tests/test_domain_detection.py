@@ -1,5 +1,6 @@
-
 import pytest
+
+from compiler.query_ast import build_ast
 
 from ai.ai_engine import(
     select_demo_schema,
@@ -21,6 +22,7 @@ from reasoning.sql_reasoning import (
 
 from core.result import ResultStatus
 
+
 @pytest.mark.parametrize(
     ("prompt", "expected_domain"),
     [
@@ -31,15 +33,17 @@ from core.result import ResultStatus
 def test_detect_domain(prompt, expected_domain):
     assert detect_domain(prompt) == expected_domain
 
+def test_detect_domain_returns_generic_when_no_domain_matches():
+    assert detect_domain("hello") == "generic"
+
+def test_detect_domain_from_entities():
+    assert detect_domain("show factories") == "production"
 
 def test_select_demo_schema_for_arabic_production_prompt():
     assert (
         select_demo_schema("اعرض إجمالي الإنتاج لكل مصنع")
         == select_demo_schema("total production by factory")
     )
-
-
-
 
 def test_arabic_production_aggregation_and_grouping():
     prompt = "اعرض إجمالي الإنتاج لكل مصنع"
@@ -214,6 +218,7 @@ def test_production_count_generates_sql(prompt):
     assert "COUNT(DISTINCT PT.FACTORY_ID)" not in sql
     print(f"\nPrompt: {prompt}\nSQL:\n{result.data['sql']}")
 
+
 @pytest.mark.parametrize(
     "prompt",
     [
@@ -231,6 +236,47 @@ def test_production_count_groups_by_factory_only(prompt):
     assert schema is not None
     assert plan["group_dimensions"] == ["factory_id"]
 
+@pytest.mark.parametrize(
+    ("prompt", "expected_message"),
+    [
+        (
+            "count production",
+            "Please specify what you want to count: rows, products, factories, or another entity.",
+        ),
+        (
+            "اعرض عدد الإنتاج",
+            "يرجى تحديد ما تريد عَدَّه: عدد الصفوف، أم عدد المنتجات، أم عدد المصانع، أم عنصر آخر.",
+        ),
+    ],
+)
+def test_count_without_target_requests_user_input(
+    prompt,
+    expected_message,
+):
+    result = ask_ai(
+        prompt=prompt,
+        session_id=f"test_count_ambiguous_{prompt}",
+    )
+
+    assert result.status == ResultStatus.NEEDS_INPUT
+    assert result.code == "COUNT_TARGET_REQUIRED"
+    assert result.message == expected_message
+    assert result.data is None
+
+def test_count_without_resolvable_target_does_not_fall_back_to_measure():
+    schema, plan = create_query_plan(
+        session={},
+        prompt="count production",
+    )
+
+    assert schema is not None
+    assert plan["aggregation_function"] == "COUNT"
+    assert plan["count_target"] is None
+
+    ast = build_ast(plan)
+
+    print("\nCOUNT target:", plan["count_target"])
+    print("SELECT AST:", ast["select"])
 
 @pytest.mark.parametrize(
     "prompt, expected",

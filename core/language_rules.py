@@ -90,6 +90,76 @@ LIMIT_WORDS = {
 }
 
 
+ORDERING_WORDS = {
+    "measure_desc": [
+        "highest",
+        "highest production",
+        "أعلى",
+        "الأعلى",
+        "أكبر",
+        "الأكبر",
+        "من الأعلى إلى الأقل",
+    ],
+
+    "measure_asc": [
+        "lowest",
+        "lowest production",
+        "أقل",
+        "الأقل",
+        "أصغر",
+        "الأصغر",
+        "من الأقل إلى الأعلى",
+    ],
+
+    "date_desc": [
+        "latest date",
+        "newest date",
+        "most recent",
+        "latest first",
+        "الأحدث تاريخًا",
+        "الأحدث أولًا",
+        "الأحدث أولا",
+        "الأحدث",
+    ],
+
+    "date_asc": [
+        "oldest date",
+        "earliest date",
+        "oldest first",
+        "الأقدم تاريخًا",
+        "الأقدم أولًا",
+        "الأقدم اولا",
+        "الأسبق",
+    ],
+
+    "order_trigger": [
+        "order by",
+        "sort by",
+        "رتب حسب",
+        "رتب وفقا",
+        "رتب وفقًا",
+        "ترتيب حسب",
+    ],
+}
+
+ORDERING_DIRECTIONS = {
+    "ASC": [
+        "ascending",
+        "asc",
+        "تصاعدي",
+        "تصاعديًا",
+        "تصاعديا",
+    ],
+
+    "DESC": [
+        "descending",
+        "desc",
+        "تنازلي",
+        "تنازليًا",
+        "تنازليا",
+    ],
+}
+
 def detect_prompt_language(prompt, default_language="ar"):
     """
     Detect the dominant language of a user prompt.

@@ -14,6 +14,7 @@ from reasoning.business_facts import (
 )
 from core.config import (
     BUSINESS_TERMS)
+from reasoning.business_reasoning import resolve_ordering_strategy
 
 """
 ==========================================================
@@ -103,6 +104,10 @@ def prepare_reasoning_context(
         knowledge_context
     )
 
+    ordering_strategy = resolve_ordering_strategy(
+        prompt
+    )
+
     # ------------------------------
     # Reasoning Facts
     # ------------------------------
@@ -125,6 +130,9 @@ def prepare_reasoning_context(
 
         "ranking_strategy":
             ranking_strategy,
+
+        "ordering_strategy":
+            ordering_strategy,
 
         "intent":
             intent

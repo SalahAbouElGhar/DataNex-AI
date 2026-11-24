@@ -372,7 +372,7 @@ DOMAINS = {
         },
 
         "display_entities": {
-
+            "factory": "factory_name",
             "product": "prod_name"
         },
 
@@ -546,6 +546,7 @@ prod_name
 table prod_tbl
 columns
 factory_id
+factory_name
 prod_id
 prod_date
 qty
@@ -581,5 +582,5 @@ department_name
 
 DEFAULT_DEMO_SCHEMA = "sales_demo"
 
-ENABLE_DEMO_SCHEMA_FALLBACK = True
+ENABLE_DEMO_SCHEMA_FALLBACK = False
 #-----------------------------------------------------------

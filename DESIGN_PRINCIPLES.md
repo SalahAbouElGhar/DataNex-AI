@@ -2,23 +2,25 @@
 
 These principles evolved with the project.
 
-> **We do not optimize for speed. We optimize for understanding. Speed comes naturally afterward.**
+> **We do not optimize for speed. We optimize for understanding. Speed
+> comes naturally afterward.**
 
-**Version:** 1.1
+**Version:** 1.2
 **Status:** Living Document
 **Author:** Salah Abou El-Ghar
 
----
+------------------------------------------------------------------------
 
 ## 1. Project Philosophy
 
 DataNex AI is not merely an SQL generator.
 
-**DataNex AI is a Business Reasoning Engine that translates business language into decisions, and then into SQL.**
+**DataNex AI is a Business Reasoning Engine that translates business
+language into decisions, and then into SQL.**
 
 The system should:
 
-```text
+``` text
 Understand language
         ↓
 Extract facts
@@ -32,10 +34,11 @@ Build query plans
 Generate IBM Informix SQL
 ```
 
-SQL generation is the final expression of the reasoning process, not the primary goal.
+SQL generation is the final expression of the reasoning process, not the
+primary goal.
 
-The quality of the final SQL is determined long before SQL generation begins.
-
+The quality of the final SQL is determined long before SQL generation
+begins.
 
 ## 2. Core Architectural Principles
 
@@ -47,49 +50,57 @@ Every function has one focused responsibility within its layer.
 
 Every business decision has one clear owner.
 
-A function should answer one business or architectural question rather than several unrelated questions.
+A function should answer one business or architectural question rather
+than several unrelated questions.
 
-A module is complete when its responsibility is clear and stable, not when it contains every function that might eventually be useful.
-
+A module is complete when its responsibility is clear and stable, not
+when it contains every function that might eventually be useful.
 
 ### 2.2 Design Before Coding
 
 Before implementing or changing a module or major function:
 
-1. Define its purpose.
-2. Define its required inputs.
-3. Define its output contract.
-4. Define its workflow.
-5. Only then write the code.
+1.  Define its purpose.
+2.  Define its required inputs.
+3.  Define its output contract.
+4.  Define its workflow.
+5.  Only then write the code.
 
 > **Think First. Design Second. Code Third.**
 
 ### 2.3 One Public Entry Point
 
-Where appropriate, a module should expose a clear public entry point for its primary responsibility while keeping implementation helpers internal.
+Where appropriate, a module should expose a clear public entry point for
+its primary responsibility while keeping implementation helpers
+internal.
 
-The public entry point should represent the module's stable external contract.
+The public entry point should represent the module's stable external
+contract.
 
 Examples include:
 
-* `build_business_decision()`
-* `build_query_plan()`
-* `compile_sql_ast()`
+-   `build_business_decision()`
+-   `build_query_plan()`
+-   `compile_sql_ast()`
 
-Public entry points should remain focused on orchestration or the primary responsibility of their module. Internal helper functions may support the workflow without becoming part of the module's external contract.
-
+Public entry points should remain focused on orchestration or the
+primary responsibility of their module. Internal helper functions may
+support the workflow without becoming part of the module's external
+contract.
 
 ### 2.4 Architecture Evolves After Stability
 
-Do not reorganize the architecture while core responsibilities are still being discovered or are still moving.
+Do not reorganize the architecture while core responsibilities are still
+being discovered or are still moving.
 
-Allow implementations to evolve within stable responsibilities and contracts.
+Allow implementations to evolve within stable responsibilities and
+contracts.
 
 Refactoring should follow a stable milestone and an architecture review.
 
 > **Refactor After Stability.**
 
----
+------------------------------------------------------------------------
 
 ## 3. Business Before SQL
 
@@ -99,7 +110,7 @@ Business Reasoning must not depend on SQL syntax.
 
 SQL generation belongs to the Compiler layer.
 
-```text
+``` text
 Business Meaning
       ↓
 Query Planning
@@ -109,15 +120,17 @@ AST
 SQL Compiler
 ```
 
-There should be **no SQL inside Business Reasoning** and **no Business Logic inside the Compiler**.
+There should be **no SQL inside Business Reasoning** and **no Business
+Logic inside the Compiler**.
 
----
+------------------------------------------------------------------------
 
 ## 4. Context Separation
 
-DataNex maintains explicit boundaries between different types of context.
+DataNex maintains explicit boundaries between different types of
+context.
 
-```text
+``` text
 Knowledge Context
 
 Reasoning Context
@@ -125,16 +138,26 @@ Reasoning Context
 Database Context
 ```
 
-
 Each context has an owner and serves a defined architectural purpose.
 
 Contexts are for organization. Parameters are for precision.
 
-A context may contain other contexts without flattening their identities.
+A context may contain other contexts without flattening their
+identities.
 
 > **Never flatten information that still has an identity.**
 
----
+### 4.1 Active Schema Selection
+
+The user-provided schema takes precedence when it is available.
+
+When no user schema is provided and a recognized domain is selected, the
+corresponding Domain Demo Schema is selected automatically.
+
+Generic fallback remains optional and must follow the configured
+fallback policy.
+
+------------------------------------------------------------------------
 
 ## 5. Knowledge, Facts, and Decisions
 
@@ -142,7 +165,8 @@ These concepts must remain distinct.
 
 ### Knowledge
 
-Knowledge defines the vocabulary and domain information available to the system.
+Knowledge defines the vocabulary and domain information available to the
+system.
 
 Examples include business keywords and constants.
 
@@ -150,11 +174,12 @@ Examples include business keywords and constants.
 
 ### Facts
 
-Facts describe what the reasoning layer discovered from the prepared context.
+Facts describe what the reasoning layer discovered from the prepared
+context.
 
 Examples:
 
-```text
+``` text
 requested_measure
 aggregation_function
 group_dimensions
@@ -167,7 +192,7 @@ Every extracted fact should be independently testable.
 
 A reasoning fact follows the pattern:
 
-```text
+``` text
 Read Context
    ↓
 Find Candidates
@@ -181,7 +206,7 @@ Return One Fact
 
 Decisions interpret facts according to business rules.
 
-```text
+``` text
 Facts
   ↓
 Business Rules
@@ -191,7 +216,7 @@ Business Decision
 
 > **Facts describe reality. Decisions interpret reality.**
 
----
+------------------------------------------------------------------------
 
 ## 6. Reasoning Pipeline
 
@@ -201,9 +226,10 @@ Fact Extraction produces Reasoning Facts.
 
 Business Reasoning consumes Reasoning Facts.
 
-Business Reasoning should not reinterpret raw language when the required fact is already available.
+Business Reasoning should not reinterpret raw language when the required
+fact is already available.
 
-```text
+``` text
 Natural Language
       ↓
 Normalization
@@ -219,10 +245,10 @@ Business Decision
 
 Normalization prepares text. Reasoning understands it.
 
-Reasoning layers must not perform normalization as part of their responsibility.
+Reasoning layers must not perform normalization as part of their
+responsibility.
 
 They consume prepared and normalized inputs supplied by upstream layers.
-
 
 > **Reasoning consumes knowledge. It does not own knowledge.**
 
@@ -230,7 +256,7 @@ They consume prepared and normalized inputs supplied by upstream layers.
 
 > **Discovery provides candidates. Reasoning selects the intended one.**
 
----
+------------------------------------------------------------------------
 
 ## 7. Business Reasoning
 
@@ -248,7 +274,7 @@ The Business Decision speaks Business Language.
 
 For example:
 
-```text
+``` text
 production
 factory
 SUM
@@ -258,7 +284,7 @@ latest 5
 
 rather than:
 
-```text
+``` text
 qty
 factory_id
 prod_date
@@ -269,7 +295,7 @@ ORDER BY total_qty DESC
 
 A Business Decision may contain concepts such as:
 
-```text
+``` text
 business_objective
 primary_entity
 requires_measure
@@ -283,20 +309,22 @@ time_filter
 defaults
 ```
 
-The decision should describe **what the user wants**, not **how the database will execute it**.
+The decision should describe **what the user wants**, not **how the
+database will execute it**.
 
----
+------------------------------------------------------------------------
 
 ## 8. Business Meaning vs Database Semantics
 
 This boundary is fundamental to DataNex AI.
 
-> **Business Reasoning determines business meaning; Query Planning resolves database semantics; AST represents the decided query structure; Compiler generates IBM Informix SQL.**
-
+> **Business Reasoning determines business meaning; Query Planning
+> resolves database semantics; AST represents the decided query
+> structure; Compiler generates IBM Informix SQL.**
 
 Example:
 
-```text
+``` text
 Business Decision
     production
     factory
@@ -314,7 +342,7 @@ Informix SQL
 
 Another example:
 
-```text
+``` text
 Business Decision
     latest_n(5)
        ↓
@@ -325,38 +353,96 @@ AST
     prod_date DESC + FIRST 5
 ```
 
-Business Reasoning should never need to know that `production` maps to `qty`, or that `latest` maps to `prod_date`.
+Business Reasoning should never need to know that `production` maps to
+`qty`, or that `latest` maps to `prod_date`.
 
----
+------------------------------------------------------------------------
 
 ## 9. Query Planning
 
-Query Planning translates Business Decisions into database-aware query semantics.
+Query Planning translates Business Decisions into database-aware query
+semantics.
 
 It is the correct layer for resolving:
 
-```text
+``` text
 Business Entity → Database Column
 Business Measure → Database Measure Column
 Business Ordering → Execution Ordering
 Ranking / Selection → Ordering + Limit
 ```
 
-Query Planning may know the schema, aliases, date columns, measures, relationships, and database-specific execution requirements.
+Query Planning may know the schema, aliases, date columns, measures,
+relationships, and database-specific execution requirements.
 
 It should not redefine the business meaning of the request.
 
----
+### 9.1 Entity and Display Resolution
+
+Query Planning resolves business entities into database columns using
+the active schema and domain configuration.
+
+Two distinct mappings must remain separate:
+
+-   `semantic_targets`: identifies the semantic/key column of an entity.
+-   `display_targets`: identifies the descriptive/display column of an
+    entity.
+
+Examples:
+
+``` text
+Business Entity → Semantic Column
+factory → factory_id
+product → prod_id
+
+Business Display Name → Display Column
+factory name → factory_name
+product name → prod_name
+```
+
+Entity ordering uses `semantic_targets` by default.
+
+Explicit requests for entity names or descriptions use
+`display_targets`.
+
+Every resolved column must exist in the active schema before it can be
+included in the query plan.
+
+Never generate ordering based on a column that does not exist in the
+active schema.
+
+### 9.2 Ordering Direction
+
+Entity and column ordering follows these rules:
+
+-   `ASC` is the default ordering direction.
+-   `DESC` is used only when explicitly requested.
+-   Explicit ordering direction must be preserved throughout Query
+    Planning, AST construction, and SQL compilation.
+
+Examples:
+
+``` text
+order by factory
+    → factory_id ASC
+
+order by factory descending
+    → factory_id DESC
+```
+
+------------------------------------------------------------------------
 
 ## 10. AST and Compilation
 
-The AST is the structured execution representation used before SQL generation.
+The AST is the structured execution representation used before SQL
+generation.
 
 The AST compiler is deterministic.
 
-The Compiler converts database-aware AST structures into IBM Informix SQL.
+The Compiler converts database-aware AST structures into IBM Informix
+SQL.
 
-```text
+``` text
 Query Plan
     ↓
 AST
@@ -372,7 +458,7 @@ The Compiler must not make new business decisions.
 
 It should compile an already-decided query structure.
 
----
+------------------------------------------------------------------------
 
 ## 11. Ranking and Selection Semantics
 
@@ -380,7 +466,7 @@ Ranking and detail selection are related but not identical.
 
 ### Report Ranking
 
-```text
+``` text
 top_n
     → measure DESC
     → FIRST N
@@ -392,7 +478,7 @@ bottom_n
 
 ### Detail Selection
 
-```text
+``` text
 latest_n
     → date DESC
     → FIRST N
@@ -402,31 +488,34 @@ first_n
     → FIRST N
 ```
 
-This distinction is important because `top_n` and `bottom_n` normally operate on aggregated report results, while `latest_n` and `first_n` select detail records.
+This distinction is important because `top_n` and `bottom_n` normally
+operate on aggregated report results, while `latest_n` and `first_n`
+select detail records.
 
 For example:
 
-```text
+``` text
 latest 5 production transactions
 ```
 
 must not automatically become:
 
-```text
+``` text
 SUM(qty)
 ```
 
 unless aggregation was explicitly requested.
 
----
+------------------------------------------------------------------------
 
 ## 12. Business Defaults
 
-Business Defaults apply only when the user has not already specified a conflicting decision.
+Business Defaults apply only when the user has not already specified a
+conflicting decision.
 
 Examples currently established in Business Reasoning:
 
-```text
+``` text
 REPORT + measure + grouping + no ranking
     → ordering = measure_desc
 
@@ -434,20 +523,22 @@ DETAIL + no ranking + no ordering
     → ordering = latest
 ```
 
-When ranking is present, Business Defaults must not introduce a conflicting ordering.
+When ranking is present, Business Defaults must not introduce a
+conflicting ordering.
 
 Examples:
 
-```text
+``` text
 top_n
 bottom_n
 latest_n
 first_n
 ```
 
-These are explicit selection/ranking decisions and must take precedence over default ordering behavior.
+These are explicit selection/ranking decisions and must take precedence
+over default ordering behavior.
 
----
+------------------------------------------------------------------------
 
 ## 13. DataNex AI Testing Philosophy
 
@@ -459,13 +550,14 @@ DataNex uses multiple levels of protection.
 
 Golden Tests protect deterministic AST-to-SQL compiler behavior.
 
-Each Golden Test records an approved AST, schema, alias map, and expected SQL output.
+Each Golden Test records an approved AST, schema, alias map, and
+expected SQL output.
 
 ### End-to-End Regression Tests
 
 End-to-End regression tests protect the complete reasoning path:
 
-```text
+``` text
 Prompt
   ↓
 Reasoning Facts
@@ -481,26 +573,29 @@ SQL
 
 Current Ranking / Selection regression coverage includes:
 
-```text
+``` text
 top 5 factories by production
 bottom 5 factories by production
 latest 5 production transactions
 first 5 production transactions
 ```
 
-A change is not considered safe merely because the SQL is syntactically valid. The generated SQL must preserve the intended business meaning.
+A change is not considered safe merely because the SQL is syntactically
+valid. The generated SQL must preserve the intended business meaning.
 
----
+------------------------------------------------------------------------
 
 ## 14. Regression Safety
 
-Every intentional change to approved behavior must be reflected in the appropriate regression test or Golden Test.
+Every intentional change to approved behavior must be reflected in the
+appropriate regression test or Golden Test.
 
-Regression tests should protect architectural contracts, not just output strings.
+Regression tests should protect architectural contracts, not just output
+strings.
 
 Important contracts include:
 
-```text
+``` text
 Business meaning remains stable.
 Business decisions remain database-independent.
 Query planning resolves database semantics.
@@ -508,15 +603,16 @@ AST remains structurally valid.
 SQL compilation remains deterministic.
 ```
 
-A previously approved behavior should remain stable unless the change is intentional and documented.
+A previously approved behavior should remain stable unless the change is
+intentional and documented.
 
----
+------------------------------------------------------------------------
 
 ## 15. Module Design Rules
 
 Every new module should clearly define:
 
-```text
+``` text
 Purpose
 Public Entry Function
 Inputs
@@ -527,9 +623,11 @@ Private Helpers
 
 A module should answer one architectural question.
 
-A function should receive the minimum required input for its responsibility.
+A function should receive the minimum required input for its
+responsibility.
 
-Variable names should reflect the stage of the pipeline, not only the underlying concept.
+Variable names should reflect the stage of the pipeline, not only the
+underlying concept.
 
 Code should tell the story of the data.
 
@@ -537,27 +635,36 @@ Each step should produce a clearer version of its input.
 
 > **Never destroy the original input. Transform it step by step.**
 
----
+------------------------------------------------------------------------
 
 ## 16. Utility Design
 
 Lower-level utilities perform focused work.
 
-Higher-level utilities orchestrate lower-level utilities rather than duplicating their logic.
+Higher-level utilities orchestrate lower-level utilities rather than
+duplicating their logic.
 
-Collection functions should return a collection consistently according to their contract; use an empty collection instead of `None` when the contract defines a collection as output.
+Collection functions should return a collection consistently according
+to their contract; use an empty collection instead of `None` when the
+contract defines a collection as output.
 
-Normalization functions must not mutate their input. They return a new normalized representation.
+Normalization functions must not mutate their input. They return a new
+normalized representation.
 
 > **Normalize objects without interpreting them.**
 
----
+Every Resolver is responsible for validating its required inputs and
+returning a safe logical result when data is missing or invalid.
+
+Unexpected programming errors must not be silently hidden.
+
+------------------------------------------------------------------------
 
 ## 17. Development Workflow
 
 DataNex development follows this sequence:
 
-```text
+``` text
 Idea
   ↓
 Discussion
@@ -581,11 +688,13 @@ Next Feature
 
 The project should reach stability before major restructuring.
 
-A good architecture is discovered as responsibilities become clear; it is not imposed for imaginary future requirements.
+A good architecture is discovered as responsibilities become clear; it
+is not imposed for imaginary future requirements.
 
-> **Separate when the boundary is already obvious. Delay when the boundary is still evolving.**
+> **Separate when the boundary is already obvious. Delay when the
+> boundary is still evolving.**
 
----
+------------------------------------------------------------------------
 
 ## 18. Architecture Evolution
 
@@ -595,9 +704,11 @@ Do not build architecture for imaginary future requirements.
 
 Separate by responsibility, not by size.
 
-Architecture should guide the files; files should never dictate the architecture.
+Architecture should guide the files; files should never dictate the
+architecture.
 
-A system should be organized by the order of thinking, not merely by the order of execution.
+A system should be organized by the order of thinking, not merely by the
+order of execution.
 
 > **Good architecture is discovered, not invented.**
 
@@ -605,7 +716,7 @@ As understanding grows, hidden responsibilities become visible.
 
 When responsibilities become clear, architecture reveals itself.
 
----
+------------------------------------------------------------------------
 
 ## 19. Living Document
 
@@ -613,15 +724,17 @@ This is a Living Document.
 
 Every major architectural decision should be reflected here.
 
-The document may evolve as the implementation evolves, but changes should preserve the project's core principles.
+The document may evolve as the implementation evolves, but changes
+should preserve the project's core principles.
 
-> **The architecture serves the project. The project never serves the architecture.**
+> **The architecture serves the project. The project never serves the
+> architecture.**
 
----
+------------------------------------------------------------------------
 
 ## 20. Final Principles
 
-```text
+``` text
 One Function = One Clear Responsibility
 One Decision = One Owner
 One Module = One Responsibility
@@ -647,4 +760,6 @@ Refactor After Stability.
 
 DataNex AI starts with understanding the business, not with SQL.
 
-The system is no longer being designed as a collection of isolated functions. It is being developed as a language that the entire system can understand consistently.
+The system is no longer being designed as a collection of isolated
+functions. It is being developed as a language that the entire system
+can understand consistently.

@@ -1,9 +1,27 @@
 import pytest
+from schema.schema_utils import (
+   extract_all_columns,
+   get_column_owner ,
+   get_columns_for_tables,
+   build_aggregation_alias,
+   is_relationship_column,
+   strip_relationship_suffix,
+   extract_relationship_columns,
+   extract_id_columns,
+   is_display_column,
+   strip_display_suffix,
+   extract_display_columns,
+   build_semantic_targets,
+   build_display_targets,
+   build_alias_map,
+   extract_date_columns,
 
+   )
+from core.config import DATE_COLUMN_KEYWORDS
 from reasoning.sql_reasoning import (
     SchemaValidationError,
     parse_multi_table_schema,
-)
+    )
 
 def test_parse_multi_table_schema_with_table_name_and_column_names():
 
@@ -222,3 +240,594 @@ def test_parser_treats_case_sensitive_delimited_columns_as_distinct():
             '"employeename"',
         ]
     }
+# ======================================================
+# Schema Utilities Tests
+# ======================================================
+
+def test_extract_all_columns_from_multiple_tables():
+    schema = {
+        "tables": {
+            "factory_tbl": ["factory_id", "factory_name"],
+            "prod_tbl": ["prod_id", "factory_id", "qty"],
+        }
+    }
+
+    result = extract_all_columns(schema)
+
+    assert set(result) == {
+        "factory_id",
+        "factory_name",
+        "prod_id",
+        "qty",
+    }
+
+
+def test_extract_all_columns_returns_empty_list_for_empty_tables():
+    schema = {
+        "tables": {}
+    }
+
+    assert extract_all_columns(schema) == []
+
+
+def test_extract_all_columns_removes_duplicate_columns():
+    schema = {
+        "tables": {
+            "table_a": ["id", "name"],
+            "table_b": ["id", "qty"],
+        }
+    }
+
+    result = extract_all_columns(schema)
+
+    assert len(result) == len(set(result))
+    assert set(result) == {"id", "name", "qty"}
+
+
+def test_extract_all_columns_with_single_table():
+    schema = {
+        "tables": {
+            "factory_tbl": ["factory_id", "factory_name"],
+        }
+    }
+
+    result = extract_all_columns(schema)
+
+    assert set(result) == {
+        "factory_id",
+        "factory_name",
+    }
+def test_get_column_owner_returns_table_name():
+    schema = {
+        "tables": {
+            "prod_tbl": ["prod_id", "qty"],
+            "factory_tbl": ["factory_id"]
+        }
+    }
+
+    result = get_column_owner("qty", schema)
+
+    assert result == "prod_tbl"
+
+
+def test_get_column_owner_returns_none_when_column_not_found():
+    schema = {
+        "tables": {
+            "prod_tbl": ["prod_id", "qty"]
+        }
+    }
+
+    result = get_column_owner("salary", schema)
+
+    assert result is None
+
+
+def test_get_column_owner_returns_none_when_tables_are_empty():
+    schema = {
+        "tables": {}
+    }
+
+    result = get_column_owner("qty", schema)
+
+    assert result is None
+def test_get_columns_for_tables_returns_columns_from_required_tables():
+    schema = {
+        "tables": {
+            "prod_tbl": ["prod_id", "qty"],
+            "factory_tbl": ["factory_id", "factory_name"],
+            "employee_tbl": ["employee_id"]
+        }
+    }
+
+    result = get_columns_for_tables(
+        schema,
+        ["prod_tbl", "factory_tbl"]
+    )
+
+    assert result == [
+        "prod_id",
+        "qty",
+        "factory_id",
+        "factory_name"
+    ]
+
+
+def test_get_columns_for_tables_returns_empty_list_when_no_tables_requested():
+    schema = {
+        "tables": {
+            "prod_tbl": ["prod_id", "qty"]
+        }
+    }
+
+    result = get_columns_for_tables(schema, [])
+
+    assert result == []
+
+
+def test_get_columns_for_tables_ignores_unknown_tables():
+    schema = {
+        "tables": {
+            "prod_tbl": ["prod_id", "qty"]
+        }
+    }
+
+    result = get_columns_for_tables(
+        schema,
+        ["unknown_tbl"]
+    )
+
+    assert result == []
+
+
+def test_get_columns_for_tables_removes_duplicate_columns():
+    schema = {
+        "tables": {
+            "prod_tbl": ["prod_id", "factory_id"],
+            "factory_tbl": ["factory_id", "factory_name"]
+        }
+    }
+
+    result = get_columns_for_tables(
+        schema,
+        ["prod_tbl", "factory_tbl"]
+    )
+
+    assert result == [
+        "prod_id",
+        "factory_id",
+        "factory_name"
+    ]
+def test_build_aggregation_alias_for_sum():
+    assert build_aggregation_alias("SUM", "qty") == "total_qty"
+
+
+def test_build_aggregation_alias_for_avg():
+    assert build_aggregation_alias("AVG", "qty") == "average_qty"
+
+
+def test_build_aggregation_alias_for_max():
+    assert build_aggregation_alias("MAX", "qty") == "maximum_qty"
+
+
+def test_build_aggregation_alias_for_min():
+    assert build_aggregation_alias("MIN", "qty") == "minimum_qty"
+
+
+def test_build_aggregation_alias_for_count_rows():
+    query_plan = {
+        "count_target": {"type": "rows"}
+    }
+
+    result = build_aggregation_alias(
+        "COUNT",
+        "qty",
+        query_plan
+    )
+
+    assert result == "row_count"
+
+
+def test_build_aggregation_alias_for_count_distinct():
+    query_plan = {
+        "count_target": {
+            "type": "distinct",
+            "column": "prod_id"
+        }
+    }
+
+    result = build_aggregation_alias(
+        "COUNT",
+        "prod_id",
+        query_plan
+    )
+
+    assert result == "prod_count"
+def test_build_aggregation_alias_returns_measure_when_function_is_none():
+    result = build_aggregation_alias(None, "qty")
+
+    assert result == "qty"
+@pytest.mark.parametrize(
+    "column",
+    [
+        "factory_id",
+        "product_num",
+        "employee_no",
+        "department_code",
+        "factory_cod",
+    ],
+)
+def test_is_relationship_column_returns_true(column):
+    assert is_relationship_column(column) is True
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        "quantity",
+        "production_date",
+        "factory_name",
+    ],
+)
+def test_is_relationship_column_returns_false(column):
+    assert is_relationship_column(column) is False
+
+
+def test_is_relationship_column_is_case_insensitive():
+    assert is_relationship_column("FACTORY_ID") is True
+
+@pytest.mark.parametrize(
+    ("column", "expected"),
+    [
+        ("factory_id", "factory"),
+        ("product_num", "product"),
+        ("employee_no", "employee"),
+        ("department_code", "department"),
+        ("factory_cod", "factory"),
+    ],
+)
+def test_strip_relationship_suffix_removes_suffix(column, expected):
+    assert strip_relationship_suffix(column) == expected
+
+
+def test_strip_relationship_suffix_returns_original_without_suffix():
+    assert strip_relationship_suffix("factory_name") == "factory_name"
+
+
+def test_strip_relationship_suffix_is_case_insensitive():
+    assert strip_relationship_suffix("FACTORY_ID") == "factory"
+
+def test_extract_relationship_columns_returns_matching_columns():
+    columns = [
+        "factory_id",
+        "prod_date",
+        "product_num",
+        "quantity",
+        "employee_no",
+    ]
+
+    result = extract_relationship_columns(columns)
+
+    assert result == [
+        "factory_id",
+        "product_num",
+        "employee_no",
+    ]
+
+
+def test_extract_relationship_columns_returns_empty_list_for_no_matches():
+    columns = [
+        "prod_date",
+        "quantity",
+        "factory_name",
+    ]
+
+    assert extract_relationship_columns(columns) == []
+
+
+def test_extract_relationship_columns_returns_empty_list_for_empty_input():
+    assert extract_relationship_columns([]) == []
+
+
+def test_extract_relationship_columns_preserves_input_order():
+    columns = [
+        "employee_no",
+        "factory_id",
+        "product_num",
+    ]
+
+    assert extract_relationship_columns(columns) == columns
+def test_extract_id_columns_returns_relationship_columns():
+    columns = [
+        "factory_id",
+        "prod_date",
+        "product_num",
+        "quantity",
+    ]
+
+    result = extract_id_columns(columns)
+
+    assert result == [
+        "factory_id",
+        "product_num",
+    ]
+
+
+def test_extract_id_columns_returns_empty_list_when_no_matches():
+    assert extract_id_columns(["prod_date", "quantity"]) == []
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        "factory_name",
+        "product_desc",
+        "report_title",
+        "description_text",
+        "status_label",
+    ],
+)
+def test_is_display_column_returns_true(column):
+    assert is_display_column(column) is True
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        "factory_id",
+        "prod_date",
+        "quantity",
+    ],
+)
+def test_is_display_column_returns_false(column):
+    assert is_display_column(column) is False
+
+
+def test_is_display_column_is_case_insensitive():
+    assert is_display_column("FACTORY_NAME") is True
+@pytest.mark.parametrize(
+    ("column", "expected"),
+    [
+        ("factory_name", "factory"),
+        ("product_desc", "product"),
+        ("report_title", "report"),
+        ("description_text", "description"),
+        ("status_label", "status"),
+    ],
+)
+def test_strip_display_suffix_removes_suffix(column, expected):
+    assert strip_display_suffix(column) == expected
+
+
+def test_strip_display_suffix_returns_original_without_suffix():
+    assert strip_display_suffix("quantity") == "quantity"
+
+
+def test_strip_display_suffix_is_case_insensitive():
+    assert strip_display_suffix("FACTORY_NAME") == "factory"
+def test_extract_display_columns_returns_matching_columns():
+    columns = [
+        "factory_id",
+        "factory_name",
+        "prod_desc",
+        "prod_qty",
+        "product_title",
+        "status_label",
+    ]
+
+    result = extract_display_columns(columns)
+
+    assert result == [
+        "factory_name",
+        "prod_desc",
+        "product_title",
+        "status_label",
+    ]
+
+
+def test_extract_display_columns_returns_empty_list_when_no_matches():
+    columns = ["factory_id", "prod_qty", "prod_date"]
+
+    result = extract_display_columns(columns)
+
+    assert result == []
+
+
+def test_extract_display_columns_returns_empty_list_for_empty_input():
+    assert extract_display_columns([]) == []
+
+
+def test_extract_display_columns_preserves_input_order():
+    columns = ["prod_desc", "factory_name", "product_title"]
+
+    result = extract_display_columns(columns)
+
+    assert result == columns
+def test_build_semantic_targets_returns_configured_entities():
+    domain_config = {
+        "semantic_entities": {
+            "factory": ["factory_id"],
+            "product": ["prod_id"],
+        }
+    }
+
+    result = build_semantic_targets(domain_config)
+
+    assert result == domain_config["semantic_entities"]
+
+
+def test_build_semantic_targets_returns_empty_dict_when_key_missing():
+    result = build_semantic_targets({})
+
+    assert result == {}
+
+
+def test_build_semantic_targets_returns_empty_dict_for_empty_config():
+    result = build_semantic_targets(None)
+
+    assert result == {}
+
+
+def test_build_semantic_targets_returns_independent_copy():
+    domain_config = {
+        "semantic_entities": {
+            "factory": ["factory_id"],
+        }
+    }
+
+    result = build_semantic_targets(domain_config)
+
+    assert result is not domain_config["semantic_entities"]
+
+    result["product"] = ["prod_id"]
+
+    assert "product" not in domain_config["semantic_entities"]
+def test_build_display_targets_returns_configured_entities():
+    domain_config = {
+        "display_entities": {
+            "factory": "factory_name",
+            "product": "prod_desc",
+        }
+    }
+
+    result = build_display_targets(domain_config)
+
+    assert result == domain_config["display_entities"]
+
+
+def test_build_display_targets_returns_empty_dict_when_key_missing():
+    result = build_display_targets({})
+
+    assert result == {}
+
+
+def test_build_display_targets_returns_empty_dict_for_empty_config():
+    result = build_display_targets(None)
+
+    assert result == {}
+
+
+def test_build_display_targets_returns_independent_copy():
+    domain_config = {
+        "display_entities": {
+            "factory": "factory_name",
+        }
+    }
+
+    result = build_display_targets(domain_config)
+
+    assert result is not domain_config["display_entities"]
+
+    result["product"] = "prod_desc"
+
+    assert "product" not in domain_config["display_entities"]
+def test_build_alias_map_returns_aliases_for_tables():
+    required_tables = [
+        "prod_tbl",
+        "factory_tbl",
+        "product_tbl",
+    ]
+
+    result = build_alias_map(required_tables)
+
+    assert result == {
+        "prod_tbl": "pt",
+        "factory_tbl": "ft",
+        "product_tbl": "pt1",
+    }
+
+
+def test_build_alias_map_returns_empty_dict_for_empty_input():
+    assert build_alias_map([]) == {}
+
+
+def test_build_alias_map_handles_duplicate_aliases():
+    required_tables = [
+        "prod_tbl",
+        "product_tbl",
+        "purchase_tbl",
+    ]
+
+    result = build_alias_map(required_tables)
+
+    assert result == {
+        "prod_tbl": "pt",
+        "product_tbl": "pt1",
+        "purchase_tbl": "pt2",
+    }
+
+
+def test_build_alias_map_preserves_table_order():
+    required_tables = [
+        "factory_tbl",
+        "prod_tbl",
+        "customer_tbl",
+    ]
+
+    result = build_alias_map(required_tables)
+
+    assert list(result.keys()) == required_tables
+
+
+def test_build_alias_map_handles_single_table():
+    result = build_alias_map(["prod_tbl"])
+
+    assert result == {
+        "prod_tbl": "pt",
+    }
+def test_extract_date_columns_returns_matching_columns():
+    columns = [
+        "factory_id",
+        "prod_date",
+        "created_at",
+        "qty",
+        "hire_date",
+    ]
+
+    result = extract_date_columns(columns)
+
+    expected = [
+        col
+        for col in columns
+        if any(
+            keyword in col.lower()
+            for keyword in DATE_COLUMN_KEYWORDS
+        )
+    ]
+
+    assert result == expected
+    assert "factory_id" not in result
+    assert "qty" not in result
+
+
+def test_extract_date_columns_returns_empty_list_when_no_matches():
+    columns = [
+        "factory_id",
+        "prod_qty",
+        "product_name",
+    ]
+
+    assert extract_date_columns(columns) == []
+
+
+def test_extract_date_columns_returns_empty_list_for_empty_input():
+    assert extract_date_columns([]) == []
+
+
+def test_extract_date_columns_handles_uppercase_columns():
+    columns = [
+        "PROD_DATE",
+        "CREATED_AT",
+        "FACTORY_ID",
+    ]
+
+    result = extract_date_columns(columns)
+
+    expected = [
+        col
+        for col in columns
+        if any(
+            keyword in col.lower()
+            for keyword in DATE_COLUMN_KEYWORDS
+        )
+    ]
+
+    assert result == expected

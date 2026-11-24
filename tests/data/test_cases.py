@@ -31,7 +31,7 @@ helps protect the compiler against future regressions.
 AST_COMPILER_TEST_CASES = []
 
 AST_COMPILER_TEST_CASES += [
- 
+
     {
 
         "id": "AST-001",
@@ -44,9 +44,9 @@ AST_COMPILER_TEST_CASES += [
             "relative_period",
             "Production",
             "today"
-        
+
         ],
-        
+
         "input": {
 
             "ast": {
@@ -56,11 +56,11 @@ AST_COMPILER_TEST_CASES += [
                     {"type": "column", "column": "prod_date"},
                     {"type": "column", "column": "qty"}
                 ],
-    
+
                 "from": "prod_tbl",
-    
+
                 "joins": [],
-    
+
                 "where": [
                     {
                         "type": "relative_period",
@@ -69,11 +69,11 @@ AST_COMPILER_TEST_CASES += [
                         "offset": 0
                     }
                 ],
-    
+
                 "group_by": [],
-    
+
                 "having": [],
-    
+
                 "order_by": [
                     {
                         "column": "factory_id",
@@ -84,7 +84,7 @@ AST_COMPILER_TEST_CASES += [
                         "direction": "ASC"
                     }
                 ],
-    
+
                 "limit": None
             },
             "schema": TEST_PRODUCTION_SCHEMA,
@@ -124,9 +124,9 @@ ORDER BY
             "relative_period",
             "Production",
             "yesterday"
-        
+
         ],
-        
+
         "input": {
 
             "ast": {
@@ -237,6 +237,8 @@ ORDER BY
 """.strip()
     }
 },
+
+
     ]
 # -----------------------------------------------------------------------------------
 
@@ -256,14 +258,14 @@ AST_COMPILER_TEST_CASES += [
                 "count",
                 "count_rows",
                 "Production"
-                
+
             ],
-        
+
         "input": {
 
             "ast":
                 {
-                "select": 
+                "select":
                     [
                     {
                     "type": "count_rows",
@@ -290,7 +292,7 @@ SELECT
 FROM prod_tbl pt
 """.strip()
         }
-    
+
     },
 # -----------------------------------------------------------------------------------
     {
@@ -309,7 +311,7 @@ FROM prod_tbl pt
                 "Production",
                 "group_by"
             ],
-        
+
         "input": {
 
             "ast": {
@@ -325,26 +327,26 @@ FROM prod_tbl pt
                             "alias": "total_qty"
                         }
                     ],
-                
+
                     "from": "prod_tbl",
-                
+
                     "joins": [],
-                
+
                     "where": [],
-                
+
                     "group_by": [
                         "factory_id"
                     ],
-                
+
                     "having": [],
-                
+
                     "order_by": [
                         {
                             "column": "total_qty",
                             "direction": "DESC"
                         }
                     ],
-                
+
                     "limit": None
                 },
             "schema": TEST_PRODUCTION_SCHEMA,
@@ -360,7 +362,7 @@ SELECT
 
 FROM prod_tbl pt
 
-GROUP BY 
+GROUP BY
   pt.factory_id
 
 ORDER BY
@@ -381,9 +383,9 @@ ORDER BY
                 "avg",
                 "group_by",
                 "Production"
-                
+
             ],
-        
+
         "input": {
 
             "ast": {
@@ -425,14 +427,14 @@ SELECT
 
 FROM prod_tbl pt
 
-GROUP BY 
+GROUP BY
   pt.factory_id
 
 ORDER BY
   average_qty DESC
 """.strip()
         }
-    
+
     },
 # -----------------------------------------------------------------------------------
    {
@@ -446,9 +448,9 @@ ORDER BY
                 "max",
                 "group_by",
                 "Production"
-                
+
             ],
-        
+
         "input": {
 
             "ast": {
@@ -489,14 +491,14 @@ SELECT
 
 FROM prod_tbl pt
 
-GROUP BY 
+GROUP BY
   pt.factory_id
 
 ORDER BY
   maximum_qty DESC
 """.strip()
         }
-    
+
     },
 # -----------------------------------------------------------------------------------
     {
@@ -510,13 +512,13 @@ ORDER BY
                 "min",
                 "group_by",
                 "Production"
-                
+
             ],
-        
+
         "input": {
 
             "ast": {
-                "select": 
+                "select":
                     [
                     {
                     "type": "column",
@@ -534,7 +536,7 @@ ORDER BY
                 "where": [],
                 "group_by": ["factory_id"],
                 "having": [],
-                "order_by": 
+                "order_by":
                     [
                     {
                     "column": "minimum_qty",
@@ -555,14 +557,14 @@ SELECT
 
 FROM prod_tbl pt
 
-GROUP BY 
+GROUP BY
   pt.factory_id
 
 ORDER BY
   minimum_qty DESC
 """.strip()
         }
-    
+
     },
 # -----------------------------------------------------------------------------------
     {
@@ -576,9 +578,9 @@ ORDER BY
                 "count_distinct",
                 "group_by",
                 "Production"
-                
+
             ],
-        
+
         "input": {
 
             "ast": {
@@ -621,15 +623,90 @@ SELECT
 
 FROM prod_tbl pt
 
-GROUP BY 
+GROUP BY
   pt.factory_id
 
 ORDER BY
   prod_count DESC
 """.strip()
         }
-    
+
+    },
+    {
+    "id": "AST-016",
+    "name": "Report - Total Production by Factory Name",
+    "description": (
+        "Verify compilation of a SUM report "
+        "ordered by factory name."
+    ),
+    "tags": [
+        "report",
+        "sum",
+        "aggregation",
+        "Production",
+        "group_by",
+        "order_by",
+        "factory_name"
+    ],
+
+    "input": {
+        "ast": {
+            "select": [
+                {
+                    "type": "column",
+                    "column": "factory_name"
+                },
+                {
+                    "type": "aggregation",
+                    "function": "SUM",
+                    "column": "qty",
+                    "alias": "total_qty"
+                }
+            ],
+
+            "from": "prod_tbl",
+
+            "joins": [],
+
+            "where": [],
+
+            "group_by": [
+                "factory_name"
+            ],
+
+            "having": [],
+
+            "order_by": [
+                {
+                    "column": "factory_name",
+                    "direction": "ASC"
+                }
+            ],
+
+            "limit": None
+        },
+
+        "schema": TEST_PRODUCTION_SCHEMA,
+
+        "alias_map": TEST_PRODUCTION_ALIAS_MAP
+    },
+
+    "expected": {
+        "sql": """
+SELECT
+  pt.factory_name,
+  SUM(pt.qty) AS total_qty
+
+FROM prod_tbl pt
+
+GROUP BY
+  pt.factory_name
+
+ORDER BY
+  pt.factory_name ASC
+""".strip()
     }
+},
 
     ]
 #==================================================
@@ -652,17 +729,17 @@ AST_COMPILER_TEST_CASES += [
                 "having",
                 "Production"
             ],
-        
+
         "input": {
 
             "ast": {
             "select": [
                 {
-                "type": "column", 
+                "type": "column",
                 "column": "factory_id"
                 },
-                
-                { 
+
+                {
                 "type": "aggregation",
                 "function": "SUM",
                   "column": "qty",
@@ -702,7 +779,7 @@ SELECT
 
 FROM prod_tbl pt
 
-GROUP BY 
+GROUP BY
   pt.factory_id
 
 HAVING
@@ -714,7 +791,7 @@ ORDER BY
     }
     }
     ]
-   
+
 # ============================================================================
 # 4 — Ranking
 # ============================================================================
@@ -732,14 +809,14 @@ AST_COMPILER_TEST_CASES += [
                 "first",
                 "limit",
                 "Production"
-                               
+
             ],
-        
+
         "input": {
 
             "ast":
                 {
-                "select": 
+                "select":
                     [
                     {
                     "type": "column",
@@ -755,19 +832,19 @@ AST_COMPILER_TEST_CASES += [
                 "from": "prod_tbl",
                 "joins": [],
                 "where": [],
-                "group_by": 
+                "group_by":
                     [
                     "factory_id"
                     ],
                 "having": [],
-                "order_by": 
+                "order_by":
                     [
                     {
                     "column": "total_qty",
                     "direction": "DESC"
                     }
                     ],
-                "limit": 
+                "limit":
                     {
                     "type": "top_n",
                     "count": 10
@@ -780,20 +857,20 @@ AST_COMPILER_TEST_CASES += [
 
         "expected": {
             "sql": """
-SELECT FIRST 10 
+SELECT FIRST 10
   pt.factory_id,
   SUM(pt.qty) AS total_qty
 
 FROM prod_tbl pt
 
-GROUP BY 
+GROUP BY
   pt.factory_id
 
 ORDER BY
   total_qty DESC
 """.strip()
         }
-    
+
     }
     ]
 # ============================================================================
@@ -812,14 +889,14 @@ AST_COMPILER_TEST_CASES += [
                 "relative_period",
                 "year",
                 "Production"
-                
+
             ],
-        
+
         "input": {
 
             "ast":
                 {
-                "select": 
+                "select":
                     [
                     {
                     "type": "column",
@@ -838,7 +915,7 @@ AST_COMPILER_TEST_CASES += [
                     ],
                 "from": "prod_tbl",
                 "joins": [],
-                "where": 
+                "where":
                     [
                     {
                     "type": "relative_period",
@@ -847,13 +924,13 @@ AST_COMPILER_TEST_CASES += [
                     "offset": 0
                     }
                     ],
-                "group_by": 
+                "group_by":
                     [
                     "factory_id",
                     "prod_id"
                     ],
                 "having": [],
-                "order_by": 
+                "order_by":
                     [
                     {
                     "column": "total_qty",
@@ -878,7 +955,7 @@ FROM prod_tbl pt
 
 WHERE pt.prod_date >= TODAY - 365
 
-GROUP BY 
+GROUP BY
   pt.factory_id,
   pt.prod_id
 
@@ -886,7 +963,7 @@ ORDER BY
   total_qty DESC
 """.strip()
         }
-    
+
     },
 # ----------------------------------------------------------------------------------
     {
@@ -900,14 +977,14 @@ ORDER BY
                 "relative_period",
                 "month",
                 "Production"
-                
+
             ],
-        
+
         "input": {
 
             "ast":
                 {
-                "select": 
+                "select":
                     [
                     {
                     "type": "column",
@@ -926,7 +1003,7 @@ ORDER BY
                     ],
                 "from": "prod_tbl",
                 "joins": [],
-                "where": 
+                "where":
                     [
                     {
                     "type": "relative_period",
@@ -935,13 +1012,13 @@ ORDER BY
                     "offset": 0
                     }
                     ],
-                "group_by": 
+                "group_by":
                     [
                     "factory_id",
                     "prod_id"
                     ],
                 "having": [],
-                "order_by": 
+                "order_by":
                     [
                     {
                     "column": "total_qty",
@@ -966,7 +1043,7 @@ FROM prod_tbl pt
 
 WHERE pt.prod_date >= TODAY - 30
 
-GROUP BY 
+GROUP BY
   pt.factory_id,
   pt.prod_id
 
@@ -974,7 +1051,7 @@ ORDER BY
   total_qty DESC
 """.strip()
         }
-    
+
     }
     ]
 # ============================================================================
@@ -988,7 +1065,7 @@ AST_COMPILER_TEST_CASES += [
         "id": "AST-050",
 
         "name": "Report - Production summary by product name",
-        
+
         "description": "Verify SQL generation for production aggregated by product display name using INNER JOIN.",
 
         "tags": [
@@ -999,7 +1076,7 @@ AST_COMPILER_TEST_CASES += [
                     "display-column",
                     "production"
                 ],
-        
+
         "input": {
 
             "ast":
@@ -1045,7 +1122,7 @@ FROM prod_tbl pt
 INNER JOIN prod_desc pd
     ON pt.prod_id = pd.prod_id
 
-GROUP BY 
+GROUP BY
   pd.prod_name
 
 ORDER BY
@@ -1059,7 +1136,7 @@ ORDER BY
         "id": "AST-051",
 
         "name": "Report - Total sales by customer name and product name",
-        
+
         "description":(
                         "Verify SQL generation for sales aggregated by customer and product display names ",
                         "across multiple INNER JOIN operations."
@@ -1073,7 +1150,7 @@ ORDER BY
                     "display-column",
                     "sales"
                 ],
-        
+
         "input": {
 
             "ast":
@@ -1125,7 +1202,7 @@ INNER JOIN customer_tbl ct
 INNER JOIN product_tbl pt
     ON st.prod_id = pt.prod_id
 
-GROUP BY 
+GROUP BY
   pt.prod_name,
   ct.cust_name
 
@@ -1134,7 +1211,7 @@ ORDER BY
 """.strip()
         }
     }
-    
+
     ]
 # -----------------------------------------------------------------------------------
 

@@ -46,3 +46,6 @@ def test_build_having_ast_preserves_invalid_condition_for_validation(
     }
 
     assert build_having_ast(query_plan) == [invalid_condition]
+def test_build_having_ast_returns_empty_list_when_key_is_missing():
+
+    assert build_having_ast({}) == []

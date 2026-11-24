@@ -440,3 +440,144 @@ def test_validate_query_plan_rejects_time_filter_without_date_columns():
     result = validate_query_plan(query_plan)
 
     assert result["valid"] is False
+def test_count_requires_resolvable_target():
+    query_plan = {
+        "intent": "kpi",
+        "aggregation_function": "COUNT",
+        "count_target": None,
+        "dimensions": [],
+        "measures": ["qty"],
+        "required_tables": ["prod_tbl"],
+        "has_aggregation": True,
+        "requires_measure": True,
+        "requested_measure": "production",
+        "requested_measure_column": "qty",
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+    assert "COUNT_TARGET_REQUIRED" in result["errors"]
+
+def test_count_rows_with_valid_target_is_accepted():
+    query_plan = {
+        "intent": "kpi",
+        "aggregation_function": "COUNT",
+        "count_target": {"type": "rows"},
+        "dimensions": [],
+        "measures": ["qty"],
+        "required_tables": ["prod_tbl"],
+        "has_aggregation": True,
+        "requires_measure": False,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+
+
+def test_count_distinct_with_valid_target_is_accepted():
+    query_plan = {
+        "intent": "kpi",
+        "aggregation_function": "COUNT",
+        "count_target": {
+            "type": "distinct",
+            "column": "prod_id",
+        },
+        "dimensions": [],
+        "measures": ["qty"],
+        "required_tables": ["prod_tbl"],
+        "has_aggregation": True,
+        "requires_measure": False,
+        "schema": {
+            "tables": {
+                "prod_tbl": ["factory_id", "prod_id", "prod_date", "qty"]
+            }
+        },
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+
+def test_count_distinct_rejects_unknown_column():
+    query_plan = {
+        "intent": "kpi",
+        "aggregation_function": "COUNT",
+        "count_target": {
+            "type": "distinct",
+            "column": "unknown_column",
+        },
+        "dimensions": [],
+        "measures": ["qty"],
+        "required_tables": ["prod_tbl"],
+        "has_aggregation": True,
+        "requires_measure": False,
+        "schema": {
+            "tables": {
+                "prod_tbl": ["factory_id", "prod_id", "prod_date", "qty"]
+            }
+        },
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+
+def test_count_rejects_unsupported_target_type():
+    query_plan = {
+        "intent": "kpi",
+        "aggregation_function": "COUNT",
+        "count_target": {
+            "type": "average",
+            "column": "qty",
+        },
+        "dimensions": [],
+        "measures": ["qty"],
+        "required_tables": ["prod_tbl"],
+        "has_aggregation": True,
+        "requires_measure": False,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+
+
+def test_count_distinct_requires_column():
+    query_plan = {
+        "intent": "kpi",
+        "aggregation_function": "COUNT",
+        "count_target": {
+            "type": "distinct",
+        },
+        "dimensions": [],
+        "measures": ["qty"],
+        "required_tables": ["prod_tbl"],
+        "has_aggregation": True,
+        "requires_measure": False,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+def test_count_rows_does_not_require_measure():
+    query_plan = {
+        "intent": "kpi",
+        "aggregation_function": "COUNT",
+        "count_target": {"type": "rows"},
+        "dimensions": [],
+        "measures": [],
+        "required_tables": ["prod_tbl"],
+        "has_aggregation": True,
+        "requires_measure": False,
+        "schema": {
+            "tables": {
+                "prod_tbl": ["factory_id", "prod_id", "prod_date", "qty"]
+            }
+        },
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True

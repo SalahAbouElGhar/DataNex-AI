@@ -6,7 +6,6 @@ from reasoning.sql_reasoning import (
     prepare_query_context,
 )
 
-
 def test_get_default_table_returns_empty_list_for_empty_schema():
 
     schema = {"tables": {}}
@@ -14,7 +13,6 @@ def test_get_default_table_returns_empty_list_for_empty_schema():
     result = get_default_table(schema)
 
     assert result == []
-
 
 def test_prepare_query_context_rejects_empty_schema():
 
@@ -101,3 +99,16 @@ def test_prepare_query_context_rejects_invalid_tables_structure(schema):
         )
 
     assert exc_info.value.code == "SCHEMA_NO_VALID_TABLES"
+
+def test_get_default_table_returns_first_table():
+
+    schema = {
+        "tables": {
+            "employee_tbl": ["employee_id", "salary"],
+            "department_tbl": ["department_id", "department_name"]
+        }
+    }
+
+    result = get_default_table(schema)
+
+    assert result == ["employee_tbl"]

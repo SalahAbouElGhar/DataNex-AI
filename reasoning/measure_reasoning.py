@@ -207,7 +207,7 @@ def calculate_measure_evidence(
 
     score = 0
 
-    for synonym in synonyms:
+    for synonym in set(synonyms):
 
         if synonym in prompt_tokens:
             score += 1

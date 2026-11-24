@@ -68,8 +68,13 @@ MESSAGES_BY_LANGUAGE = {
         "SCHEMA_NO_VALID_TABLES": (
             "لم يتم العثور على جداول صالحة في تعريف قاعدة البيانات. يرجى مراجعة معلومات الـSchema."
         ),
-        "SCHEMA_TABLE_WITHOUT_COLUMNS":
-            "يوجد جدول واحد أو أكثر دون أعمدة محددة. يرجى تقديم أسماء الأعمدة لكل جدول.",
+        "SCHEMA_TABLE_WITHOUT_COLUMNS":(
+            "يوجد جدول واحد أو أكثر دون أعمدة محددة. يرجى تقديم أسماء الأعمدة لكل جدول."
+        ),
+        "COUNT_TARGET_REQUIRED": (
+            "يرجى تحديد ما تريد عَدَّه: عدد الصفوف، أم عدد المنتجات، "
+            "أم عدد المصانع، أم عنصر آخر."
+        ),
     },
 
     "en": {
@@ -136,8 +141,13 @@ MESSAGES_BY_LANGUAGE = {
         "SCHEMA_NO_VALID_TABLES": (
             "No valid tables were found in the supplied schema. Please check the schema information."
         ),
-        "SCHEMA_TABLE_WITHOUT_COLUMNS":
-            "One or more tables have no defined columns. Please provide the column names for each table.",
+        "SCHEMA_TABLE_WITHOUT_COLUMNS":(
+            "One or more tables have no defined columns. Please provide the column names for each table."
+        ),
+        "COUNT_TARGET_REQUIRED": (
+            "Please specify what you want to count: rows, products, "
+            "factories, or another entity."
+        ),
     },
 }
 

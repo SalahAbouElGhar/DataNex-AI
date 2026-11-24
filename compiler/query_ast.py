@@ -191,6 +191,15 @@ def build_order_by_ast(query_plan):
             "direction": "ASC"
         })
 
+    elif strategy_type == "column":
+
+        order_nodes.append({
+            "column": order_strategy["column"],
+            "direction": order_strategy.get(
+                "direction", "ASC"
+            )
+        })
+
 
     return order_nodes
 #----------------------------------------------------

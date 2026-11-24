@@ -78,6 +78,43 @@ def validate_query_plan(query_plan):
                 "Resolved measure column must be present in 'measures'"
             )
 
+    aggregation_function = query_plan.get("aggregation_function")
+    count_target = query_plan.get("count_target")
+
+    if aggregation_function == "COUNT":
+
+        if count_target is None:
+            errors.append("COUNT_TARGET_REQUIRED")
+
+        elif not isinstance(count_target, dict):
+            errors.append("COUNT_TARGET_INVALID")
+
+        elif count_target.get("type") == "rows":
+            pass
+
+        elif count_target.get("type") == "distinct":
+
+            target_column = count_target.get("column")
+
+            schema = query_plan.get("schema", {})
+            tables = schema.get("tables", {}) if isinstance(schema, dict) else {}
+
+            available_columns = []
+
+            if isinstance(tables, dict):
+                for table_name in required_tables:
+                    table_columns = tables.get(table_name, [])
+                    if isinstance(table_columns, list):
+                        available_columns.extend(table_columns)
+
+            if not target_column:
+                errors.append("COUNT_TARGET_INVALID")
+
+            elif target_column not in available_columns:
+                errors.append("COUNT_TARGET_COLUMN_NOT_FOUND")
+
+        else:
+            errors.append("COUNT_TARGET_INVALID")
     # --------------------------------------------
     # A measure cannot also be a dimension
     # --------------------------------------------
@@ -150,8 +187,8 @@ def validate_query_plan(query_plan):
     # Aggregation requires at least one measure
     # --------------------------------------------
     if has_aggregation and not measures:
-        errors.append("Aggregation requires measure")
-
+        if aggregation_function != "COUNT":
+            errors.append("Aggregation requires measure")
     # --------------------------------------------
     # At least one required table must exist
     # --------------------------------------------

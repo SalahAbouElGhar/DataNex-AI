@@ -1,3 +1,4 @@
+# reasoning\sql_reasoning.py
 import re
 from core.config import (
     BUSINESS_TERMS,
@@ -737,7 +738,6 @@ def resolve_grouping_dimensions(
     return dimensions
 
 #--------------------------------------------------------------
-
 def resolve_ranking_strategy(prompt):
 
     prompt = prompt.casefold()
@@ -905,15 +905,18 @@ def resolve_count_target(prompt, semantic_targets):
         }
 
     for business_term, aliases in BUSINESS_TERMS.items():
-
         for alias in aliases:
+            pattern = rf"(?<!\w){re.escape(alias.casefold())}(?!\w)"
 
-            if alias in prompt:
+            if re.search(pattern, prompt):
+                target_column = semantic_targets.get(business_term)
 
+                if not target_column:
+                    return None
 
                 return {
                     "type": "distinct",
-                    "column": semantic_targets.get(business_term)
+                    "column": target_column
                 }
 
     return None
@@ -1815,6 +1818,10 @@ def build_query_plan(prompt: str, schema: dict):
     # -------------------------
     # BUSINESS ORDERING
     # -------------------------
+    # Entity Ordering:
+    # Resolve business entities through semantic_targets.
+    # Validate the resolved column against the active schema.
+    # Default direction is ASC unless explicitly specified.
 
     if business_ordering:
 
@@ -1834,6 +1841,59 @@ def build_query_plan(prompt: str, schema: dict):
                     "column": date_columns[0]
                 }
 
+        elif business_ordering.get("type") == "entity":
+
+            requested_entity = business_ordering.get("entity")
+
+            semantic_column = semantic_targets.get(
+                requested_entity
+            )
+
+            if semantic_column and semantic_column in columns:
+
+                order_strategy = {
+                    "type": "column",
+                    "column": semantic_column,
+                    "direction": business_ordering.get(
+                        "direction", "ASC"
+                    )
+                }
+
+        elif business_ordering.get("type") == "column":
+
+            requested_column = business_ordering.get("column")
+
+            if requested_column:
+                normalized_column = requested_column.strip().lower()
+
+                for entity, display_column in display_targets.items():
+
+                    entity_name = entity.replace("_", " ").lower()
+                    display_name = display_column.replace("_", " ").lower()
+
+                    if normalized_column in (
+                        display_name,
+                        entity_name + " name"
+                    ):
+                        if display_column in columns:
+                            order_strategy = {
+                                "type": "column",
+                                "column": display_column,
+                                "direction": business_ordering.get(
+                                    "direction", "ASC"
+                                )
+                            }
+                        break
+
+                else:
+                    if normalized_column in columns:
+                        order_strategy = {
+                            "type": "column",
+                            "column": normalized_column,
+                            "direction": business_ordering.get(
+                                "direction", "ASC"
+                            )
+                        }
 
     # -------------------------
     # RANKING ORDER
@@ -1922,6 +1982,8 @@ def build_query_plan(prompt: str, schema: dict):
     # --------------------------------------------------
     # Temporary Business Reasoning Test
     # --------------------------------------------------
+#    print("COLUMNS:", columns)
+#    print("DISPLAY TARGETS:", display_targets)
 
     if DEBUG_BUSINESS_REASONING:
 

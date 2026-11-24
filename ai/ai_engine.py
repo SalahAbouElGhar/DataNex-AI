@@ -58,7 +58,7 @@ def select_demo_schema(prompt):
 
     domain = detect_domain(prompt)
 
-    # Use the matching demo schema when the domain is recognized.
+    # Use the matching demo schema for recognized domains.
     if domain != "generic":
         domain_config = DOMAINS.get(domain, {})
         demo_name = domain_config.get("demo_schema")
@@ -68,14 +68,13 @@ def select_demo_schema(prompt):
 
         return None
 
-    # Use the configured default only when fallback is enabled.
-    if (
-        ENABLE_DEMO_SCHEMA_FALLBACK
-        and DEFAULT_DEMO_SCHEMA in DEMO_SCHEMAS
-    ):
-        return DEFAULT_DEMO_SCHEMA
+    # Generic fallback is optional.
+    if ENABLE_DEMO_SCHEMA_FALLBACK:
+        if DEFAULT_DEMO_SCHEMA in DEMO_SCHEMAS:
+            return DEFAULT_DEMO_SCHEMA
 
     return None
+
 
 #-------------------------------------------------------
 def get_active_schema(session,prompt):
@@ -229,6 +228,13 @@ def ask_ai(prompt, session_id, language=None):
                 errors,
             )
 
+            if "COUNT_TARGET_REQUIRED" in errors:
+                return StructuredResult(
+                    status=ResultStatus.NEEDS_INPUT,
+                    stage=stage,
+                    code="COUNT_TARGET_REQUIRED",
+                    message=get_message("COUNT_TARGET_REQUIRED", language),
+                )
             # Give a specific response when a required business
             # measure cannot be mapped to an actual schema column.
             unmapped_measure = (

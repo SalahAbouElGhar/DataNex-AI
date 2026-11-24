@@ -36,6 +36,7 @@ TEST_PRODUCTION_SCHEMA = {
 
         "prod_tbl": [
             "factory_id",
+            "factory_name",
             "prod_id",
             "prod_date",
             "qty"

@@ -53,13 +53,15 @@ def build_aggregation_alias(
     query_plan=None
 ):
     count_target = None
+
+    if not function_name:
+        return measure
+
     if (
-            function_name.upper() == "COUNT"
-            and query_plan is not None
-        ):
-            count_target = query_plan.get(
-                "count_target"
-            )
+        function_name.upper() == "COUNT"
+        and query_plan is not None
+    ):
+        count_target = query_plan.get("count_target")
 
     if count_target:
 
@@ -181,6 +183,8 @@ def extract_display_columns(
 
 #--------------------------------------------------
 def build_semantic_targets(domain_config):
+    if not domain_config:
+        return {}
 
     return domain_config.get(
         "semantic_entities",
@@ -189,6 +193,8 @@ def build_semantic_targets(domain_config):
 #--------------------------------------------------
 
 def build_display_targets(domain_config):
+    if not domain_config:
+        return {}
 
     return domain_config.get(
         "display_entities",
