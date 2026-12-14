@@ -356,7 +356,8 @@ DOMAINS = {
             ],
 
             "factory": [
-                "prod_tbl"
+                "prod_tbl",
+                "factory_tbl"
             ],
 
             "product": [
@@ -407,9 +408,9 @@ DOMAINS = {
         # -------------------------
 
         "tables": [
-
             "prod_tbl",
-            "prod_desc"
+            "prod_desc",
+            "factory_tbl"
         ],
 
         # -------------------------
@@ -546,10 +547,14 @@ prod_name
 table prod_tbl
 columns
 factory_id
-factory_name
 prod_id
 prod_date
 qty
+
+table factory_tbl
+columns
+factory_id
+factory_name
 
 table prod_desc
 columns

@@ -1,6 +1,5 @@
-
 # core/messages.py
-#
+
 # Centralized user-facing messages.
 # Keep message codes stable across languages.
 
@@ -75,6 +74,21 @@ MESSAGES_BY_LANGUAGE = {
             "يرجى تحديد ما تريد عَدَّه: عدد الصفوف، أم عدد المنتجات، "
             "أم عدد المصانع، أم عنصر آخر."
         ),
+        "QUERY_REQUIRED_TABLE_WITHOUT_COLUMNS": (
+            "أحد الجداول المطلوبة للاستعلام لا يحتوي على أعمدة محددة. "
+            "يرجى تقديم أسماء الأعمدة لهذا الجدول."
+        ),
+        "MEASURE_AGGREGATION_INCOMPATIBLE": (
+            "نوع بيانات العمود المرتبط بالمقياس المطلوب "
+            "لا يتوافق مع عملية التجميع المطلوبة. "
+            "يرجى مراجعة تعريف العمود أو إعداد المقياس التجاري."
+        ),
+        
+        "MEASURE_COLUMN_AMBIGUOUS": (
+            "يوجد العمود المرتبط بالمقياس في أكثر من جدول، "
+            "ولم يتمكن النظام من تحديد الجدول المقصود بصورة موثوقة. "
+            "يرجى مراجعة تعريف المقياس والعلاقات بين الجداول."
+        ),
     },
 
     "en": {
@@ -147,6 +161,23 @@ MESSAGES_BY_LANGUAGE = {
         "COUNT_TARGET_REQUIRED": (
             "Please specify what you want to count: rows, products, "
             "factories, or another entity."
+        ),
+        "QUERY_REQUIRED_TABLE_WITHOUT_COLUMNS": (
+            "A table required by the query has no defined columns. "
+            "Please provide the column names for this table."
+        ),
+        "MEASURE_AGGREGATION_INCOMPATIBLE": (
+            "The data type of the column mapped to the requested "
+            "measure is incompatible with the selected aggregation "
+            "function. Please review the column definition or "
+            "the business measure configuration."
+        ),
+        
+        "MEASURE_COLUMN_AMBIGUOUS": (
+            "The column mapped to the requested measure exists "
+            "in multiple tables, and the system could not reliably "
+            "determine its owner. Please review the measure mapping "
+            "and table relationships."
         ),
     },
 }

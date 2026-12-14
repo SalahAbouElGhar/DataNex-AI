@@ -1,3 +1,4 @@
+# tests/test_where_compiler.py
 import pytest
 from compiler.ast_compiler import (
     SQLCompilationError,

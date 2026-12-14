@@ -37,8 +37,10 @@ used by higher reasoning layers.
 """
 from schema.schema_utils import (
     get_columns_for_tables,
-    build_alias_map
+    build_alias_map,
+    build_column_registry,
     )
+
 
 def prepare_database_context(
     schema,
@@ -67,6 +69,16 @@ def prepare_database_context(
     )
 
     # ------------------------------
+    # Column Registry
+    # ------------------------------
+
+    column_registry = build_column_registry(
+        schema,
+        required_tables,
+        alias_map
+    )
+
+    # ------------------------------
     # Return Database Context
     # ------------------------------
 
@@ -78,5 +90,7 @@ def prepare_database_context(
 
         "columns": columns,
 
-        "alias_map": alias_map
+        "alias_map": alias_map,
+
+        "column_registry": column_registry
     }

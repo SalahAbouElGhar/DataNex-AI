@@ -1,3 +1,4 @@
+# tests/test_query_plan_validation.py
 import pytest
 
 from validators.validators import validate_query_plan
@@ -581,3 +582,110 @@ def test_count_rows_does_not_require_measure():
     result = validate_query_plan(query_plan)
 
     assert result["valid"] is True
+# ======================================================
+# MEASURE VALIDATION TESTS
+# ======================================================
+
+def test_validate_query_plan_accepts_legacy_plan_without_measure_validation():
+
+    query_plan = make_valid_query_plan()
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+    assert result["errors"] == []
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "VALID",
+        "UNKNOWN_METADATA",
+        "NOT_APPLICABLE",
+    ],
+)
+def test_validate_query_plan_accepts_valid_measure_validation(status):
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["measure_validation"] = {
+        "status": status,
+        "is_valid": True,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is True
+    assert result["errors"] == []
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_error"),
+    [
+        (
+            "INCOMPATIBLE_TYPE",
+            "MEASURE_AGGREGATION_INCOMPATIBLE",
+        ),
+        (
+            "AMBIGUOUS_COLUMN",
+            "MEASURE_COLUMN_AMBIGUOUS",
+        ),
+        (
+            "COLUMN_NOT_FOUND",
+            "MEASURE_COLUMN_NOT_FOUND",
+        ),
+        (
+            "UNSUPPORTED_AGGREGATION",
+            "MEASURE_AGGREGATION_UNSUPPORTED",
+        ),
+    ],
+)
+def test_validate_query_plan_rejects_invalid_measure_validation(
+    status,
+    expected_error,
+):
+
+    query_plan = make_valid_query_plan()
+
+    query_plan["measure_validation"] = {
+        "status": status,
+        "is_valid": False,
+    }
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+    assert expected_error in result["errors"]
+
+
+@pytest.mark.parametrize(
+    "measure_validation",
+    [
+        None,
+        [],
+        {},
+        {
+            "status": "UNKNOWN_STATUS",
+            "is_valid": True,
+        },
+        {
+            "status": "INCOMPATIBLE_TYPE",
+            "is_valid": True,
+        },
+        {
+            "status": "VALID",
+            "is_valid": False,
+        },
+    ],
+)
+def test_validate_query_plan_rejects_malformed_measure_validation(
+    measure_validation,
+):
+
+    query_plan = make_valid_query_plan()
+    query_plan["measure_validation"] = measure_validation
+
+    result = validate_query_plan(query_plan)
+
+    assert result["valid"] is False
+    assert "MEASURE_VALIDATION_INVALID" in result["errors"]

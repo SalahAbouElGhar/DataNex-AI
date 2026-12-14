@@ -1,8 +1,13 @@
+# tests/test_ast_compiler.py
 import pytest
 
 from tests.data.test_cases import AST_COMPILER_TEST_CASES
 
-from compiler.ast_compiler import compile_sql_ast, compile_where_ast
+from compiler.ast_compiler import (
+    compile_sql_ast,
+    compile_where_ast,
+    compile_order_by_ast,
+    )
 #-----------------------------------------------
 #RAW_SCHEMA = """
 #table name prod_tbl
@@ -266,3 +271,172 @@ def test_compile_where_ast_calendar_periods(
     result = compile_where_ast(ast, schema, alias_map)
 
     assert expected_sql in result
+
+def test_compile_order_by_ast_column():
+
+    schema = {
+        "tables": {
+            "prod_tbl": [
+                "factory_id",
+                "prod_id",
+                "prod_date",
+                "qty"
+            ]
+        }
+    }
+
+    alias_map = {
+        "prod_tbl": "pt"
+    }
+
+    ast = {
+        "order_by": [
+            {
+                "column": "factory_id",
+                "direction": "ASC"
+            }
+        ]
+    }
+
+    result = compile_order_by_ast(
+        ast,
+        schema,
+        alias_map
+    )
+
+    assert result == "ORDER BY\n  pt.factory_id ASC"
+
+def test_compile_order_by_ast_aggregation_alias():
+
+    schema = {
+        "tables": {
+            "prod_tbl": [
+                "factory_id",
+                "prod_id",
+                "prod_date",
+                "qty"
+            ]
+        }
+    }
+
+    alias_map = {
+        "prod_tbl": "pt"
+    }
+
+    ast = {
+        "order_by": [
+            {
+                "column": "total_qty",
+                "direction": "DESC"
+            }
+        ]
+    }
+
+    result = compile_order_by_ast(
+        ast,
+        schema,
+        alias_map
+    )
+
+    assert result == "ORDER BY\n  total_qty DESC"
+
+def test_compile_order_by_ast_multiple_columns():
+
+    schema = {
+        "tables": {
+            "prod_tbl": [
+                "factory_id",
+                "prod_id",
+                "prod_date",
+                "qty"
+            ]
+        }
+    }
+
+    alias_map = {
+        "prod_tbl": "pt"
+    }
+
+    ast = {
+        "order_by": [
+            {
+                "column": "factory_id",
+                "direction": "ASC"
+            },
+            {
+                "column": "total_qty",
+                "direction": "DESC"
+            }
+        ]
+    }
+
+    result = compile_order_by_ast(
+        ast,
+        schema,
+        alias_map
+    )
+
+    assert result == (
+        "ORDER BY\n"
+        "  pt.factory_id ASC,\n"
+        "  total_qty DESC"
+    )
+def test_compile_order_by_ast_empty():
+
+    schema = {
+        "tables": {
+            "prod_tbl": [
+                "factory_id",
+                "prod_id",
+                "prod_date",
+                "qty"
+            ]
+        }
+    }
+
+    alias_map = {
+        "prod_tbl": "pt"
+    }
+
+    ast = {
+        "order_by": []
+    }
+
+    result = compile_order_by_ast(
+        ast,
+        schema,
+        alias_map
+    )
+
+    assert result == ""
+def test_compile_order_by_ast_missing_table_alias():
+
+    schema = {
+        "tables": {
+            "prod_tbl": [
+                "factory_id",
+                "prod_id",
+                "prod_date",
+                "qty"
+            ]
+        }
+    }
+
+    alias_map = {}
+
+    ast = {
+        "order_by": [
+            {
+                "column": "factory_id",
+                "direction": "ASC"
+            }
+        ]
+    }
+
+    result = compile_order_by_ast(
+        ast,
+        schema,
+        alias_map
+    )
+
+    assert result == "ORDER BY\n  factory_id ASC"

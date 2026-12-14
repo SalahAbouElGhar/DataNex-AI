@@ -1,3 +1,5 @@
+# ai/ai_engine.py
+
 import logging
 from core.logger import logger
 from reasoning.sql_reasoning import (
@@ -234,6 +236,46 @@ def ask_ai(prompt, session_id, language=None):
                     stage=stage,
                     code="COUNT_TARGET_REQUIRED",
                     message=get_message("COUNT_TARGET_REQUIRED", language),
+                )
+            # --------------------------------------------
+            # MEASURE VALIDATION ERRORS
+            # --------------------------------------------
+            
+            measure_error_mapping = {
+                "MEASURE_AGGREGATION_INCOMPATIBLE": (
+                    "MEASURE_AGGREGATION_INCOMPATIBLE",
+                    "MEASURE_AGGREGATION_INCOMPATIBLE",
+                ),
+                "MEASURE_COLUMN_AMBIGUOUS": (
+                    "MEASURE_COLUMN_AMBIGUOUS",
+                    "MEASURE_COLUMN_AMBIGUOUS",
+                ),
+                "MEASURE_COLUMN_NOT_FOUND": (
+                    "MEASURE_NOT_MAPPED",
+                    "MEASURE_NOT_MAPPED",
+                ),
+            }
+            
+            matched_measure_error = next(
+                (
+                    error
+                    for error in measure_error_mapping
+                    if error in errors
+                ),
+                None,
+            )
+            
+            if matched_measure_error:
+            
+                error_code, message_key = measure_error_mapping[
+                    matched_measure_error
+                ]
+            
+                return StructuredResult(
+                    status=ResultStatus.FAILURE,
+                    stage=stage,
+                    code=error_code,
+                    message=get_message(message_key, language),
                 )
             # Give a specific response when a required business
             # measure cannot be mapped to an actual schema column.

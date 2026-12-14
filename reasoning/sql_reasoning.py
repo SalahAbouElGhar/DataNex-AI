@@ -30,6 +30,10 @@ from schema.schema_utils import (
     extract_measure_columns,
     extract_date_columns,
     resolve_measure_column,
+    build_column_registry,
+    build_database_schema_registry,
+    extract_date_columns_from_registry,
+    validate_measure_aggregation,
 )
 
 from reasoning.business_reasoning import(build_business_decision)
@@ -141,20 +145,591 @@ def _split_schema_columns(columns_text: str):
         columns.append(column)
 
     return columns
+# ======================================================
+# INFORMIX DDL PARSER
+# ======================================================
+
+DDL_IDENTIFIER = r'"(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_]*'
+
+DDL_TABLE_PATTERN = re.compile(
+    rf'(?im)^[ \t]*(?:CREATE[ \t]+)?TABLE[ \t]+'
+    rf'(?P<name>{DDL_IDENTIFIER})\s*\('
+)
+
+DDL_INDEX_PATTERN = re.compile(
+    rf'(?im)^[ \t]*(?:CREATE[ \t]+)?'
+    rf'(?P<unique>UNIQUE[ \t]+)?INDEX[ \t]+'
+    rf'(?P<name>{DDL_IDENTIFIER})\s+ON\s+'
+    rf'(?P<table>{DDL_IDENTIFIER})\s*\('
+)
+
+def _normalize_ddl_identifier(identifier):
+
+    identifier = identifier.strip()
+
+    if identifier.startswith('"') and identifier.endswith('"'):
+
+        if identifier == '""':
+            raise SchemaValidationError(
+                "SCHEMA_INVALID_COLUMN_DEFINITION"
+            )
+
+        return identifier, identifier[1:-1]
+
+    if not re.fullmatch(
+        r"[A-Za-z_][A-Za-z0-9_]*",
+        identifier
+    ):
+        raise SchemaValidationError(
+            "SCHEMA_INVALID_COLUMN_DEFINITION"
+        )
+
+    normalized = identifier.lower()
+
+    return normalized, normalized
+
+
+def _read_ddl_identifier(text):
+
+    text = text.lstrip()
+
+    if not text:
+        return None, ""
+
+    if text.startswith('"'):
+
+        index = 1
+
+        while index < len(text):
+
+            if text[index] == '"':
+
+                if (
+                    index + 1 < len(text)
+                    and text[index + 1] == '"'
+                ):
+                    index += 2
+                    continue
+
+                return text[:index + 1], text[index + 1:]
+
+            index += 1
+
+        raise SchemaValidationError(
+            "SCHEMA_INVALID_COLUMN_DEFINITION"
+        )
+
+    match = re.match(
+        r"[A-Za-z_][A-Za-z0-9_]*",
+        text
+    )
+
+    if not match:
+        return None, text
+
+    return match.group(0), text[match.end():]
+
+
+def _find_matching_parenthesis(text, open_index):
+
+    depth = 0
+    in_double_quotes = False
+    in_single_quotes = False
+
+    index = open_index
+
+    while index < len(text):
+
+        char = text[index]
+
+        if in_double_quotes:
+
+            if (
+                char == '"'
+                and index + 1 < len(text)
+                and text[index + 1] == '"'
+            ):
+                index += 2
+                continue
+
+            if char == '"':
+                in_double_quotes = False
+
+        elif in_single_quotes:
+
+            if (
+                char == "'"
+                and index + 1 < len(text)
+                and text[index + 1] == "'"
+            ):
+                index += 2
+                continue
+
+            if char == "'":
+                in_single_quotes = False
+
+        else:
+
+            if char == '"':
+                in_double_quotes = True
+
+            elif char == "'":
+                in_single_quotes = True
+
+            elif char == "(":
+                depth += 1
+
+            elif char == ")":
+
+                depth -= 1
+
+                if depth == 0:
+                    return index
+
+        index += 1
+
+    return None
+
+
+def _split_ddl_definitions(text):
+
+    definitions = []
+    current = []
+
+    depth = 0
+    in_double_quotes = False
+    in_single_quotes = False
+
+    index = 0
+
+    while index < len(text):
+
+        char = text[index]
+
+        if in_double_quotes:
+
+            current.append(char)
+
+            if (
+                char == '"'
+                and index + 1 < len(text)
+                and text[index + 1] == '"'
+            ):
+                current.append('"')
+                index += 1
+
+            elif char == '"':
+                in_double_quotes = False
+
+        elif in_single_quotes:
+
+            current.append(char)
+
+            if (
+                char == "'"
+                and index + 1 < len(text)
+                and text[index + 1] == "'"
+            ):
+                current.append("'")
+                index += 1
+
+            elif char == "'":
+                in_single_quotes = False
+
+        else:
+
+            if char == '"':
+                in_double_quotes = True
+                current.append(char)
+
+            elif char == "'":
+                in_single_quotes = True
+                current.append(char)
+
+            elif char == "(":
+                depth += 1
+                current.append(char)
+
+            elif char == ")":
+                depth -= 1
+                current.append(char)
+
+                if depth < 0:
+                    raise SchemaValidationError(
+                        "SCHEMA_INVALID_COLUMN_DEFINITION"
+                    )
+
+            elif (
+                depth == 0
+                and char in {",", "\n", "\r"}
+            ):
+
+                definition = "".join(current).strip()
+
+                if definition:
+                    definitions.append(definition)
+
+                current = []
+
+                if (
+                    char == "\r"
+                    and index + 1 < len(text)
+                    and text[index + 1] == "\n"
+                ):
+                    index += 1
+
+            else:
+                current.append(char)
+
+        index += 1
+
+    if in_double_quotes or in_single_quotes or depth != 0:
+        raise SchemaValidationError(
+            "SCHEMA_INVALID_COLUMN_DEFINITION"
+        )
+
+    definition = "".join(current).strip()
+
+    if definition:
+        definitions.append(definition)
+
+    return definitions
+
+
+def _parse_ddl_column(definition):
+
+    column_token, remaining = _read_ddl_identifier(
+        definition
+    )
+
+    if not column_token:
+        raise SchemaValidationError(
+            "SCHEMA_INVALID_COLUMN_DEFINITION"
+        )
+
+    column_name, column_key = _normalize_ddl_identifier(
+        column_token
+    )
+
+    remaining = remaining.strip()
+
+    type_match = re.match(
+        r"(?P<type>[A-Za-z][A-Za-z0-9_]*)"
+        r"(?:\s*\((?P<args>[^()]*)\))?"
+        r"(?P<tail>.*)$",
+        remaining,
+        re.DOTALL
+    )
+
+    if not type_match:
+        raise SchemaValidationError(
+            "SCHEMA_INVALID_COLUMN_DEFINITION"
+        )
+
+    data_type = type_match.group("type").upper()
+    arguments = type_match.group("args")
+    tail = type_match.group("tail").strip()
+
+    # Handle multi-word data types.
+
+    if data_type == "DOUBLE" and re.match(
+        r"(?i)^\s+PRECISION\b",
+        tail
+    ):
+
+        data_type = "DOUBLE PRECISION"
+        tail = re.sub(
+            r"(?i)^\s+PRECISION\b",
+            "",
+            tail,
+            count=1
+        ).strip()
+
+    elif data_type == "CHARACTER" and re.match(
+        r"(?i)^\s+VARYING\b",
+        tail
+    ):
+
+        data_type = "CHARACTER VARYING"
+        tail = re.sub(
+            r"(?i)^\s+VARYING\b",
+            "",
+            tail,
+            count=1
+        ).strip()
+
+    metadata = {
+        "data_type": data_type,
+        "precision": None,
+        "scale": None,
+        "length": None,
+        "nullable": None,
+    }
+
+    if arguments is not None:
+
+        parameters = [
+            value.strip()
+            for value in arguments.split(",")
+        ]
+
+        if data_type in {"DECIMAL", "NUMERIC"}:
+
+            if parameters and parameters[0].isdigit():
+                metadata["precision"] = int(parameters[0])
+
+            if len(parameters) > 1 and parameters[1].isdigit():
+                metadata["scale"] = int(parameters[1])
+
+            elif metadata["precision"] is not None:
+                metadata["scale"] = 0
+
+        elif data_type in {
+            "CHAR",
+            "CHARACTER",
+            "CHARACTER VARYING",
+            "VARCHAR",
+            "NCHAR",
+            "NVARCHAR",
+            "LVARCHAR",
+        }:
+
+            if parameters and parameters[0].isdigit():
+                metadata["length"] = int(parameters[0])
+
+        else:
+            metadata["type_parameters"] = parameters
+
+    # Preserve explicitly declared NULL information.
+
+    tail_value = tail.strip()
+
+    if tail_value.casefold() == "yes":
+        metadata["nullable"] = True
+
+    elif tail_value.casefold() == "no":
+        metadata["nullable"] = False
+
+    elif re.search(r"\bNOT\s+NULL\b", tail_value, re.IGNORECASE):
+        metadata["nullable"] = False
+
+    elif re.search(r"\bNULL\b", tail_value, re.IGNORECASE):
+        metadata["nullable"] = True
+
+    elif tail_value:
+        metadata["source_attributes"] = tail_value
+    
+    return column_name, column_key, metadata
+
+
+def _parse_informix_ddl_schema(schema_text):
+
+    result = {
+        "tables": {},
+        "column_metadata": {},
+        "indexes": {},
+    }
+
+    seen_tables = set()
+    table_keys = {}
+
+    table_matches = list(
+        DDL_TABLE_PATTERN.finditer(schema_text)
+    )
+
+    if not table_matches:
+        raise SchemaValidationError(
+            "SCHEMA_INVALID_TABLE_DEFINITION"
+        )
+
+    # --------------------------------------------------
+    # PARSE TABLES AND COLUMNS
+    # --------------------------------------------------
+
+    for match in table_matches:
+
+        table_token = match.group("name")
+
+        table_name, table_key = _normalize_ddl_identifier(
+            table_token
+        )
+
+        if table_key in seen_tables:
+            raise SchemaValidationError(
+                "SCHEMA_DUPLICATE_TABLE"
+            )
+
+        seen_tables.add(table_key)
+
+        open_index = match.end() - 1
+
+        close_index = _find_matching_parenthesis(
+            schema_text,
+            open_index
+        )
+
+        if close_index is None:
+            raise SchemaValidationError(
+                "SCHEMA_INVALID_TABLE_DEFINITION"
+            )
+
+        columns_text = schema_text[
+            open_index + 1:close_index
+        ]
+
+        columns = []
+        column_metadata = {}
+        seen_columns = set()
+
+        for definition in _split_ddl_definitions(
+            columns_text
+        ):
+
+            column_name, column_key, metadata = (
+                _parse_ddl_column(definition)
+            )
+
+            if column_key in seen_columns:
+                raise SchemaValidationError(
+                    "SCHEMA_DUPLICATE_COLUMN"
+                )
+
+            seen_columns.add(column_key)
+
+            columns.append(column_name)
+            column_metadata[column_name] = metadata
+
+        result["tables"][table_name] = columns
+
+        result["column_metadata"][table_name] = (
+            column_metadata
+        )
+
+        result["indexes"][table_name] = []
+
+        table_keys[table_key] = table_name
+
+    # --------------------------------------------------
+    # PARSE INDEXES
+    # --------------------------------------------------
+
+    for match in DDL_INDEX_PATTERN.finditer(schema_text):
+
+        index_token = match.group("name")
+        table_token = match.group("table")
+
+        index_name, _ = _normalize_ddl_identifier(
+            index_token
+        )
+
+        _, table_key = _normalize_ddl_identifier(
+            table_token
+        )
+
+        table_name = table_keys.get(table_key)
+
+        if table_name is None:
+            raise SchemaValidationError(
+                "SCHEMA_INDEX_TABLE_NOT_FOUND"
+            )
+
+        open_index = match.end() - 1
+
+        close_index = _find_matching_parenthesis(
+            schema_text,
+            open_index
+        )
+
+        if close_index is None:
+            raise SchemaValidationError(
+                "SCHEMA_INVALID_INDEX_DEFINITION"
+            )
+
+        index_columns_text = schema_text[
+            open_index + 1:close_index
+        ]
+
+        index_columns = []
+
+        available_columns = {
+            _normalize_ddl_identifier(column)[1]: column
+            for column in result["tables"][table_name]
+        }
+
+        for definition in _split_ddl_definitions(
+            index_columns_text
+        ):
+
+            column_token, _ = _read_ddl_identifier(
+                definition
+            )
+
+            if not column_token:
+                raise SchemaValidationError(
+                    "SCHEMA_INVALID_INDEX_DEFINITION"
+                )
+
+            _, column_key = _normalize_ddl_identifier(
+                column_token
+            )
+
+            if column_key not in available_columns:
+                raise SchemaValidationError(
+                    "SCHEMA_INDEX_COLUMN_NOT_FOUND"
+                )
+
+            index_columns.append(
+                available_columns[column_key]
+            )
+
+        result["indexes"][table_name].append({
+            "name": index_name,
+            "unique": bool(match.group("unique")),
+            "columns": index_columns,
+        })
+
+    return result
+
+
+# ======================================================
+# PUBLIC SCHEMA PARSER
+# ======================================================
 
 def parse_multi_table_schema(schema_text: str):
 
     schema_text = schema_text.strip()
 
+    if not schema_text:
+        return {"tables": {}}
+
+    # Informix DDL path.
+
+    if DDL_TABLE_PATTERN.search(schema_text):
+
+        return _parse_informix_ddl_schema(
+            schema_text
+        )
+
+    # Preserve the existing legacy contract.
+
+    return _parse_legacy_multi_table_schema(
+        schema_text
+    )
+
+def _parse_legacy_multi_table_schema(schema_text: str):
+
+    schema_text = schema_text.strip()
+
     result = {"tables": {}}
+    
+    seen_tables = set()
 
     # SPLIT TABLE BLOCKS
 
     blocks = re.split(
-        r'(?im)^[ \t]*table(?=[ \t]+(?:name[ \t]+)?[A-Za-z_]\w*(?:[ \t]+(?:column[ \t]+names?|columns?)\b)?(?:[ \t]+.*)?$)',
+        r'(?im)^[ \t]*table(?=[ \t]+(?:name[ \t]+)?\S+)',
         schema_text,
     )
-
     for block_index, block in enumerate(blocks):
 
         block = block.strip()
@@ -177,7 +752,7 @@ def parse_multi_table_schema(schema_text: str):
         # Column section is optional.
 
         match = re.fullmatch(
-            r'(?:name\s+)?(\w+)(?:\s+(?:column\s+names?|columns?)\s*(.*))?',
+            r'(?:name\s+)?("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_]*)(?:\s+(?:column\s+names?|columns?)\s*(.*))?',
             block,
             re.DOTALL | re.IGNORECASE
         )
@@ -187,14 +762,28 @@ def parse_multi_table_schema(schema_text: str):
                 "SCHEMA_INVALID_TABLE_DEFINITION"
             )
 
-        table_name = match.group(1).lower()
+        table_name = match.group(1)
 
+        # NORMALIZE UNQUOTED TABLE NAMES
+        
+        if not (table_name.startswith('"') and table_name.endswith('"')):
+            table_name = table_name.lower()
+        
+        # BUILD CANONICAL TABLE KEY
+        
+        table_key = table_name
+        
+        if table_name.startswith('"') and table_name.endswith('"'):
+            table_key = table_name[1:-1]
+        
         # REJECT DUPLICATE TABLE NAMES
-
-        if table_name in result["tables"]:
+        
+        if table_key in seen_tables:
             raise SchemaValidationError(
                 "SCHEMA_DUPLICATE_TABLE"
             )
+        
+        seen_tables.add(table_key)
 
         columns_text = match.group(2) or ""
 
@@ -208,11 +797,26 @@ def parse_multi_table_schema(schema_text: str):
             if not col:
                 continue
 
-            # Preserve case of delimited identifiers.
+            # Validate column identifier.
 
             if col.startswith('"') and col.endswith('"'):
-                column_key = col
+
+                # Reject empty delimited identifiers.
+                if col == '""':
+                    raise SchemaValidationError(
+                        "SCHEMA_INVALID_COLUMN_DEFINITION"
+                    )
+
+                column_key = col[1:-1]
+
             else:
+
+                # Validate regular identifiers.
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", col):
+                    raise SchemaValidationError(
+                        "SCHEMA_INVALID_COLUMN_DEFINITION"
+                    )
+
                 col = col.lower()
                 column_key = col
 
@@ -227,24 +831,30 @@ def parse_multi_table_schema(schema_text: str):
             columns.append(col)
 
         result["tables"][table_name] = columns
-
     return result                                                                                                                #
 
 # ===============================
 # DOMAIN
 # ===============================
-
 def detect_domain_from_keywords(prompt):
 
     prompt = prompt.lower()
 
+    words = extract_words(prompt)
+
     for domain_name, domain_config in DOMAINS.items():
 
-        if any(
-            keyword in prompt
-            for keyword in domain_config["keywords"]
-        ):
-            return domain_name
+        for keyword in domain_config["keywords"]:
+
+            keyword = keyword.lower()
+
+            if " " in keyword:
+
+                if keyword in prompt:
+                    return domain_name
+
+            elif keyword in words:
+                return domain_name
 
     return None
 #---------------------------------------------------------
@@ -252,8 +862,7 @@ def detect_domain_from_entities(prompt):
 
     words = extract_words(prompt)
 
-    best_domain = None
-    best_score = 0
+    domain_scores = {}
 
     for domain_name, domain_config in DOMAINS.items():
 
@@ -266,19 +875,26 @@ def detect_domain_from_entities(prompt):
             aliases = BUSINESS_TERMS.get(entity, [])
 
             if any(alias in words for alias in aliases):
-
                 score += 1
 
-        if score > best_score:
+        if score > 0:
+            domain_scores[domain_name] = score
 
-            best_score = score
-            best_domain = domain_name
-
-    if best_score == 0:
+    if not domain_scores:
         return None
 
-    return best_domain
+    best_score = max(domain_scores.values())
 
+    best_domains = [
+        domain
+        for domain, score in domain_scores.items()
+        if score == best_score
+    ]
+
+    if len(best_domains) > 1:
+        return None
+
+    return best_domains[0]
 #---------------------------------------------------------
 def detect_domain(prompt):
 
@@ -301,8 +917,7 @@ def detect_domain(prompt):
 # ===============================
 # TABLE DETECTION
 # ===============================
-
-def detect_tables_from_columns(prompt,schema):
+def detect_tables_from_columns(prompt, schema):
 
     prompt_lower = prompt.lower()
 
@@ -314,7 +929,17 @@ def detect_tables_from_columns(prompt,schema):
 
         for column in columns:
 
-            if column.lower() in prompt_lower:
+            column_name = column.strip()
+
+            # Remove surrounding quotes from delimited identifiers.
+            if column_name.startswith('"') and column_name.endswith('"'):
+                column_name = column_name[1:-1]
+
+            column_lower = column_name.lower()
+
+            pattern = rf"\b{re.escape(column_lower)}\b"
+
+            if re.search(pattern, prompt_lower):
 
                 required_tables.add(table_name)
 
@@ -357,18 +982,29 @@ def resolve_tables_from_entities(
 
     return required_tables
 #--------------------------------------------------
-def resolve_required_tables(prompt,schema):
+def resolve_required_tables(prompt, schema):
+
+    tables = schema.get("tables", {})
 
     for detector in (
         detect_tables_from_columns,
         resolve_tables_from_entities,
-        ):
+    ):
 
-            result = detector(prompt, schema)
+        result = detector(prompt, schema)
 
-            if result:
-                return sorted(result)
-# 3. Fallback
+        if result:
+
+            valid_tables = [
+                table_name
+                for table_name in result
+                if table_name in tables
+            ]
+
+            if valid_tables:
+                return sorted(valid_tables)
+
+    # Fallback
 
     return get_default_table(schema)
 #-----------------------------------------------
@@ -577,28 +1213,28 @@ def prepare_query_context(prompt, schema, domain_config):
     if not isinstance(tables, dict) or not tables:
         raise SchemaValidationError("SCHEMA_NO_VALID_TABLES")
 
-    # Validate table columns
-
-    tables_without_columns = [
-        table_name
-        for table_name, columns in tables.items()
-        if not isinstance(columns, list)
-        or not any(
-            isinstance(column, str) and column.strip()
-            for column in columns
-        )
-    ]
-
-    if tables_without_columns:
-        raise SchemaValidationError(
-            "SCHEMA_TABLE_WITHOUT_COLUMNS"
-        )
 
     # -------------------------
     # DATABASE PREPARATION
     # -------------------------
 
     required_tables = resolve_required_tables(prompt, schema)
+    # Validate required tables columns
+
+    for table_name in required_tables:
+
+        columns = tables.get(table_name)
+
+        if (
+            not isinstance(columns, list)
+            or not any(
+                isinstance(column, str) and column.strip()
+                for column in columns
+            )
+        ):
+            raise SchemaValidationError(
+                "QUERY_REQUIRED_TABLE_WITHOUT_COLUMNS"
+            )
 
     relationships = detect_relationships(schema)
 
@@ -617,6 +1253,16 @@ def prepare_query_context(prompt, schema, domain_config):
 
     alias_map = build_alias_map(
         required_tables
+    )
+
+    column_registry = build_column_registry(
+        schema,
+        required_tables,
+        alias_map
+    )
+    
+    database_schema_registry = build_database_schema_registry(
+        schema
     )
 
     # -------------------------
@@ -640,6 +1286,8 @@ def prepare_query_context(prompt, schema, domain_config):
         "join_plan": join_plan,
         "columns": columns,
         "alias_map": alias_map,
+        "column_registry": column_registry,
+        "database_schema_registry": database_schema_registry,
 
         # Knowledge
 
@@ -981,19 +1629,17 @@ def resolve_limit_strategy(prompt: str):
 
 #-------------------------------------------------------------------
 
+
 def resolve_ranking_dimensions(
     prompt,
-    columns,
-    date_columns
+    semantic_targets,
 ):
-
     ranking_dimensions = []
 
     prompt = prompt.lower()
-
     words = prompt.split()
 
-    for keyword, aliases in BUSINESS_TERMS.items():
+    for business_term, aliases in BUSINESS_TERMS.items():
 
         matched = any(
             alias in words
@@ -1003,19 +1649,12 @@ def resolve_ranking_dimensions(
         if not matched:
             continue
 
-        for col in columns:
+        semantic_column = semantic_targets.get(
+            business_term
+        )
 
-            if col in date_columns:
-                continue
-
-            if semantic_match(
-                aliases,
-                col
-            ):
-
-                if col not in ranking_dimensions:
-
-                    ranking_dimensions.append(col)
+        if semantic_column and semantic_column not in ranking_dimensions:
+            ranking_dimensions.append(semantic_column)
 
     return ranking_dimensions
 #----------------------------------------------------------------------
@@ -1388,25 +2027,19 @@ def resolve_final_dimensions(
     ranking_strategy,
     has_aggregation,
     group_dimensions,
-    intent
+    intent,
+    semantic_targets,
 ):
-
 
     if ranking_strategy:
 
-        ranking_type = ranking_strategy.get(
-            "type"
-        )
+        ranking_type = ranking_strategy.get("type")
 
-        if ranking_type in (
-            "top_n",
-            "bottom_n"
-        ):
+        if ranking_type in ("top_n", "bottom_n"):
 
             ranking_dimensions = resolve_ranking_dimensions(
                 prompt,
-                columns,
-                date_columns
+                semantic_targets,
             )
 
             if ranking_dimensions:
@@ -1443,7 +2076,6 @@ def resolve_final_dimensions(
         measures,
         date_columns
     )
-
 # ===============================
 # QUERY PLANNING
 # ===============================
@@ -1571,6 +2203,12 @@ def build_query_plan(prompt: str, schema: dict):
     columns = context["columns"]
 
     alias_map = context["alias_map"]
+
+    column_registry = context["column_registry"]
+    
+    database_schema_registry = context[
+        "database_schema_registry"
+    ]
 
     semantic_targets = context["semantic_targets"]
 
@@ -1707,7 +2345,10 @@ def build_query_plan(prompt: str, schema: dict):
     # DATE COLUMNS
     # -------------------------
 
-    date_columns = extract_date_columns(columns)
+    date_columns = extract_date_columns_from_registry(
+        database_schema_registry,
+        required_tables
+    )
 
     # -------------------
     # MEASURES
@@ -1741,7 +2382,8 @@ def build_query_plan(prompt: str, schema: dict):
                 ranking_strategy,
                 has_aggregation,
                 group_dimensions,
-                intent
+                intent,
+                semantic_targets,
             )
 
     # -------------------------
@@ -1810,6 +2452,39 @@ def build_query_plan(prompt: str, schema: dict):
         ]
 
 
+    # --------------------------------------------
+    # MEASURE TYPE VALIDATION
+    # --------------------------------------------
+    
+    measure_validation = None
+    validation_measure_column = None
+    
+    if aggregation_function in {
+        "SUM",
+        "AVG",
+        "MIN",
+        "MAX",
+    }:
+    
+        # Prefer the explicitly requested business measure.
+        if (
+            requested_measure_column
+            and requested_measure_column in measures
+        ):
+            validation_measure_column = requested_measure_column
+    
+        # Otherwise validate the first selected measure.
+        elif measures:
+            validation_measure_column = measures[0]
+    
+    if validation_measure_column:
+    
+        measure_validation = validate_measure_aggregation(
+            measure_column=validation_measure_column,
+            aggregation_function=aggregation_function,
+            database_schema_registry=database_schema_registry,
+            required_tables=required_tables,
+        )
     business_ordering = decision.get("ordering")
     business_ranking = decision.get("ranking")
 
@@ -2059,9 +2734,21 @@ def build_query_plan(prompt: str, schema: dict):
 
     "alias_map": alias_map,
 
+    "column_registry": column_registry,
+    
+    "database_schema_registry": database_schema_registry,
+
     "schema": schema,
 
     # Flags
 
-    "has_aggregation": has_aggregation
+    "has_aggregation": has_aggregation,
+
+    **(
+        {"measure_validation": measure_validation}
+        if measure_validation is not None
+        else {}
+    ),
+
 }
+

@@ -1,3 +1,5 @@
+# ai/prompts.py
+
 from core.config import (
     DOMAINS
 )

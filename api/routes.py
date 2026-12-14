@@ -1,3 +1,4 @@
+# api/routes.py
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.templating import Jinja2Templates
 from slowapi import Limiter
@@ -169,9 +170,8 @@ def ask_stream(q: Question, request: Request):
     if detect_injection(prompt):
         raise HTTPException(
             status_code=400,
-            detail="Potential prompt injection detected",
+            detail=get_message("PROMPT_INJECTION_BLOCKED", language),
         )
-
     # Keep the same prompt preparation used by /ask.
     if "total" in prompt.lower():
         prompt = f"Calculate total using SUM(): {prompt}"

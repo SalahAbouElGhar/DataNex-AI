@@ -1,3 +1,4 @@
+# compiler/ast_compiler.py
 from schema.schema_utils import (
     get_column_owner
     )
@@ -597,10 +598,15 @@ def compile_order_by_ast(
 
             alias = alias_map.get(owner)
 
-            order_parts.append(
-                f"{alias}.{column} {direction}"
-            )
+            if alias:
+                order_parts.append(
+                    f"{alias}.{column} {direction}"
+                )
 
+            else:
+                order_parts.append(
+                    f"{column} {direction}"
+                )
         # alias ناتج من aggregation
         else:
 

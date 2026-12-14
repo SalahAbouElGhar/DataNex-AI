@@ -1,3 +1,4 @@
+# core/security.py
 def detect_injection(prompt):
     patterns = [
         "ignore previous instructions",

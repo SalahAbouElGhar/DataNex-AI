@@ -36,12 +36,14 @@ TEST_PRODUCTION_SCHEMA = {
 
         "prod_tbl": [
             "factory_id",
-            "factory_name",
             "prod_id",
             "prod_date",
             "qty"
         ],
-
+        "factory_tbl":[
+            "factory_id",
+            "factory_name"
+        ],
         "prod_desc": [
             "prod_id",
             "prod_name"
@@ -63,30 +65,13 @@ TEST_SALES_ALIAS_MAP = {
 # -------------------------------------------------------
 # PRODUCTION ALIAS MAP
 # -------------------------------------------------------
-
 TEST_PRODUCTION_ALIAS_MAP = {
-
     "prod_tbl": "pt",
+    "factory_tbl": "ft",
     "prod_desc": "pd"
 }
 #----------------------------------------------------------
-#TEST_TAGS = {
-#
-#    "REPORT": "report",
-#    "RAW": "raw",
-#
-#    "JOIN": "join",
-#    "GROUP_BY": "group-by",
-#    "HAVING": "having",
-#
-#    "DISPLAY_COLUMN": "display-column",
-#
-#    "SALES": "sales",
-#    "PRODUCTION": "production"
-#}
 
-
-#-------------------------------------------------------
 TEST_TAGS = {
 
     "QUERY_TYPES": [

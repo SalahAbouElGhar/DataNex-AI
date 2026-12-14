@@ -1,4 +1,4 @@
-
+# tests/test_messages.py
 import pytest
 
 from core.messages import MESSAGES, MESSAGES_BY_LANGUAGE, get_message
@@ -55,3 +55,11 @@ def test_schema_no_valid_tables_has_both_languages():
     ) != get_message(
         "SCHEMA_NO_VALID_TABLES", "en"
     )
+def test_unknown_fallback_code_returns_internal_error():
+    message = get_message(
+        "UNKNOWN_CODE",
+        language="en",
+        fallback_code="UNKNOWN_FALLBACK",
+    )
+
+    assert message == MESSAGES_BY_LANGUAGE["en"]["INTERNAL_ERROR"]

@@ -15,6 +15,7 @@ from reasoning.sql_reasoning import (
     resolve_aggregation_function,
     resolve_grouping_dimensions,
     detect_domain,
+    detect_domain_from_keywords,
     build_query_plan,
     parse_multi_table_schema,
     resolve_having_condition
@@ -416,3 +417,34 @@ def test_resolve_having_condition_implicit_sum():
         "operator": ">",
         "value": 1000,
     }
+def test_detect_domain_returns_generic_when_entity_is_ambiguous():
+
+    assert detect_domain("show products") == "generic"
+def test_detect_domain_selects_domain_with_higher_entity_score():
+
+    assert detect_domain("show factories and products") == "production"
+
+def test_detect_domain_from_keywords_avoids_partial_word_match():
+    assert detect_domain_from_keywords("xproductionx") is None
+
+def test_detect_domain_from_keywords_matches_complete_keyword():
+    assert detect_domain_from_keywords("total production") == "production"
+
+def test_detect_domain_from_keywords_matches_multi_word_keyword():
+    assert detect_domain_from_keywords("human resources") == "hr"
+
+def test_detect_domain_from_keywords_matches_arabic_keyword():
+    assert detect_domain_from_keywords("إجمالي الإنتاج") == "production"
+
+def test_detect_domain_from_keywords_matches_arabic_multi_word_keyword():
+    assert detect_domain_from_keywords("الموارد البشرية") == "hr"
+
+def test_detect_domain_falls_back_to_entities():
+
+    assert detect_domain("show factories") == "production"
+
+def test_detect_domain_prefers_keywords_over_entities():
+    assert detect_domain("production factories") == "production"
+
+def test_detect_domain_returns_generic_when_no_detector_matches():
+    assert detect_domain("hello there") == "generic"

@@ -15,6 +15,9 @@ from schema.schema_utils import (
    build_display_targets,
    build_alias_map,
    extract_date_columns,
+   build_column_registry,
+   build_database_schema_registry,
+   extract_date_columns_from_registry,
 
    )
 from core.config import DATE_COLUMN_KEYWORDS
@@ -67,6 +70,24 @@ def test_parse_multi_table_schema_with_multiple_tables():
             "department_id",
             "department_name",
         ],
+    }
+
+def test_parse_multi_table_schema_ignores_empty_columns():
+
+    schema_text = """
+    table name employee_tbl
+    column names employee_id,,salary
+    """
+
+    result = parse_multi_table_schema(schema_text)
+
+    assert result == {
+        "tables": {
+            "employee_tbl": [
+                "employee_id",
+                "salary"
+            ]
+        }
     }
 
 def test_parser_preserves_table_without_column_section():
@@ -240,6 +261,57 @@ def test_parser_treats_case_sensitive_delimited_columns_as_distinct():
             '"employeename"',
         ]
     }
+def test_parser_returns_empty_schema_for_empty_input():
+    result = parse_multi_table_schema("")
+
+    assert result == {"tables": {}}
+
+
+def test_parser_returns_empty_schema_when_no_table_definition():
+    raw_schema = "This is ordinary text without table definitions."
+
+    result = parse_multi_table_schema(raw_schema)
+
+    assert result == {"tables": {}}
+def test_parser_accepts_valid_column_identifiers():
+
+    raw_schema = """
+    table name employee_tbl
+    column names employee_id, salary2, "Employee Name", "Order, Number"
+    """
+
+    schema = parse_multi_table_schema(raw_schema)
+
+    assert schema["tables"]["employee_tbl"] == [
+        "employee_id",
+        "salary2",
+        '"Employee Name"',
+        '"Order, Number"',
+    ]
+@pytest.mark.parametrize(
+    "column",
+    [
+        "employee-id",
+        "123salary",
+        "employee id",
+        '""',
+    ]
+)
+def test_parser_rejects_invalid_column_identifiers(column):
+
+    raw_schema = f"""
+    table name employee_tbl
+    column names {column}
+    """
+
+    with pytest.raises(SchemaValidationError) as exc_info:
+        parse_multi_table_schema(raw_schema)
+
+    assert (
+        exc_info.value.code
+        == "SCHEMA_INVALID_COLUMN_DEFINITION"
+    )
+
 # ======================================================
 # Schema Utilities Tests
 # ======================================================
@@ -831,3 +903,743 @@ def test_extract_date_columns_handles_uppercase_columns():
     ]
 
     assert result == expected
+
+def test_build_column_registry_for_single_table():
+
+    schema = {
+        "tables": {
+            "prod_tbl": [
+                "prod_id",
+                "qty"
+            ]
+        }
+    }
+
+    required_tables = ["prod_tbl"]
+
+    alias_map = {
+        "prod_tbl": "pt"
+    }
+
+    result = build_column_registry(
+        schema,
+        required_tables,
+        alias_map
+    )
+
+    assert result == {
+        "prod_tbl": {
+            "prod_id": {
+                "column_name": "prod_id",
+                "table_name": "prod_tbl",
+                "table_alias": "pt",
+                "metadata": {}
+            },
+            "qty": {
+                "column_name": "qty",
+                "table_name": "prod_tbl",
+                "table_alias": "pt",
+                "metadata": {}
+            }
+        }
+    }
+
+def test_build_column_registry_keeps_table_with_empty_columns():
+
+    schema = {
+        "tables": {
+            "employee_tbl": []
+        }
+    }
+
+    required_tables = ["employee_tbl"]
+
+    alias_map = {
+        "employee_tbl": "et"
+    }
+
+    result = build_column_registry(
+        schema,
+        required_tables,
+        alias_map
+    )
+
+    assert result == {
+        "employee_tbl": {}
+    }
+
+def test_build_column_registry_keeps_duplicate_columns_per_table():
+
+    schema = {
+        "tables": {
+            "employee_tbl": [
+                "employee_id",
+                "department_id"
+            ],
+            "department_tbl": [
+                "department_id",
+                "department_name"
+            ]
+        }
+    }
+
+    required_tables = [
+        "employee_tbl",
+        "department_tbl"
+    ]
+
+    alias_map = {
+        "employee_tbl": "et",
+        "department_tbl": "dt"
+    }
+
+    result = build_column_registry(
+        schema,
+        required_tables,
+        alias_map
+    )
+
+    assert result["employee_tbl"]["department_id"] == {
+        "column_name": "department_id",
+        "table_name": "employee_tbl",
+        "table_alias": "et",
+        "metadata": {}
+    }
+
+    assert result["department_tbl"]["department_id"] == {
+        "column_name": "department_id",
+        "table_name": "department_tbl",
+        "table_alias": "dt",
+        "metadata": {}
+    }
+
+def test_build_column_registry_ignores_unrequired_tables():
+
+    schema = {
+        "tables": {
+            "prod_tbl": [
+                "prod_id",
+                "qty"
+            ],
+            "factory_tbl": [
+                "factory_id",
+                "factory_name"
+            ],
+            "employee_tbl": [
+                "employee_id"
+            ]
+        }
+    }
+
+    required_tables = ["prod_tbl"]
+
+    alias_map = {
+        "prod_tbl": "pt"
+    }
+
+    result = build_column_registry(
+        schema,
+        required_tables,
+        alias_map
+    )
+
+    assert list(result.keys()) == ["prod_tbl"]
+
+    assert result["prod_tbl"] == {
+        "prod_id": {
+            "column_name": "prod_id",
+            "table_name": "prod_tbl",
+            "table_alias": "pt",
+            "metadata": {}
+        },
+        "qty": {
+            "column_name": "qty",
+            "table_name": "prod_tbl",
+            "table_alias": "pt",
+            "metadata": {}
+        }
+    }
+
+
+def test_build_column_registry_preserves_table_and_column_order():
+
+    schema = {
+        "tables": {
+            "factory_tbl": [
+                "factory_id",
+                "factory_name"
+            ],
+            "prod_tbl": [
+                "prod_id",
+                "qty"
+            ]
+        }
+    }
+
+    required_tables = [
+        "prod_tbl",
+        "factory_tbl"
+    ]
+
+    alias_map = {
+        "prod_tbl": "pt",
+        "factory_tbl": "ft"
+    }
+
+    result = build_column_registry(
+        schema,
+        required_tables,
+        alias_map
+    )
+
+    assert list(result.keys()) == [
+        "prod_tbl",
+        "factory_tbl"
+    ]
+
+    assert list(result["prod_tbl"].keys()) == [
+        "prod_id",
+        "qty"
+    ]
+
+    assert list(result["factory_tbl"].keys()) == [
+        "factory_id",
+        "factory_name"
+    ]
+
+def test_build_column_registry_assigns_correct_table_alias():
+
+    schema = {
+        "tables": {
+            "prod_tbl": ["prod_id", "qty"],
+            "factory_tbl": ["factory_id"]
+        }
+    }
+
+    required_tables = [
+        "prod_tbl",
+        "factory_tbl"
+    ]
+
+    alias_map = {
+        "prod_tbl": "pt",
+        "factory_tbl": "ft"
+    }
+
+    result = build_column_registry(
+        schema,
+        required_tables,
+        alias_map
+    )
+
+    assert result["prod_tbl"]["prod_id"]["table_alias"] == "pt"
+    assert result["prod_tbl"]["qty"]["table_alias"] == "pt"
+
+    assert result["factory_tbl"]["factory_id"]["table_alias"] == "ft"
+
+def test_build_column_registry_returns_empty_dict_for_empty_required_tables():
+
+    schema = {
+        "tables": {
+            "prod_tbl": ["prod_id", "qty"]
+        }
+    }
+
+    result = build_column_registry(
+        schema,
+        [],
+        {"prod_tbl": "pt"}
+    )
+
+    assert result == {}
+@pytest.mark.parametrize(
+    "table_name",
+    [
+        "123employee",
+        "employee-table",
+        "employee table",
+        "employee@db",
+    ]
+)
+def test_parse_multi_table_schema_rejects_invalid_table_names(table_name):
+
+    schema_text = f"""
+    table name {table_name}
+    column names employee_id, salary
+    """
+
+    with pytest.raises(SchemaValidationError):
+        parse_multi_table_schema(schema_text)
+
+@pytest.mark.parametrize(
+    "table_name",
+    [
+        "employee",
+        "_employee",
+        "employee_tbl",
+        "Employee2026",
+    ]
+)
+
+def test_parse_multi_table_schema_accepts_valid_table_names(table_name):
+
+    schema_text = f"""
+    table name {table_name}
+    column names employee_id, salary
+    """
+
+    result = parse_multi_table_schema(schema_text)
+
+    assert table_name.lower() in result["tables"]
+
+def test_parse_multi_table_schema_accepts_quoted_table_name():
+
+    schema_text = """
+    table name "EmployeeData"
+    column names employee_id, salary
+    """
+
+    result = parse_multi_table_schema(schema_text)
+
+    assert result == {
+        "tables": {
+            '"EmployeeData"': [
+                "employee_id",
+                "salary"
+            ]
+        }
+    }
+
+def test_parse_multi_table_schema_rejects_empty_quoted_table_name():
+
+    schema_text = """
+    table name ""
+    column names employee_id, salary
+    """
+
+    with pytest.raises(SchemaValidationError):
+        parse_multi_table_schema(schema_text)
+
+def test_parse_multi_table_schema_preserves_escaped_quotes_in_table_name():
+
+    schema_text = """
+    table name "Employee""Data"
+    column names employee_id, salary
+    """
+
+    result = parse_multi_table_schema(schema_text)
+
+    assert result == {
+        "tables": {
+            '"Employee""Data"': [
+                "employee_id",
+                "salary"
+            ]
+        }
+    }
+def test_parse_multi_table_schema_rejects_unterminated_quoted_table_name():
+
+    schema_text = """
+    table name "EmployeeData
+    column names employee_id, salary
+    """
+
+    with pytest.raises(SchemaValidationError):
+        parse_multi_table_schema(schema_text)
+
+def test_parse_multi_table_schema_accepts_quoted_table_name_with_spaces():
+
+    schema_text = """
+    table name "Employee Data"
+    column names employee_id, salary
+    """
+
+    result = parse_multi_table_schema(schema_text)
+
+    assert result == {
+        "tables": {
+            '"Employee Data"': [
+                "employee_id",
+                "salary"
+            ]
+        }
+    }
+def test_parse_multi_table_schema_rejects_duplicate_table_name():
+
+    schema_text = """
+    table name employee_tbl
+    column names employee_id
+    
+    table name EMPLOYEE_TBL
+    column names salary
+    """
+
+    with pytest.raises(SchemaValidationError) as exc_info:
+        parse_multi_table_schema(schema_text)
+        
+    assert exc_info.value.code == "SCHEMA_DUPLICATE_TABLE"
+
+def test_parse_multi_table_schema_accepts_quoted_table_names_with_different_case():
+
+    schema_text = """
+    table name "EmployeeData"
+    column names employee_id
+
+    table name "employeedata"
+    column names salary
+    """
+
+    result = parse_multi_table_schema(schema_text)
+
+    assert result == {
+        "tables": {
+            '"EmployeeData"': ["employee_id"],
+            '"employeedata"': ["salary"],
+        }
+    }
+def test_parse_multi_table_schema_rejects_duplicate_unquoted_and_quoted_table_names():
+
+    schema_text = """
+    table name employee_tbl
+    column names employee_id
+
+    table name "employee_tbl"
+    column names salary
+    """
+
+    with pytest.raises(SchemaValidationError):
+        parse_multi_table_schema(schema_text)
+
+def test_parse_multi_table_schema_accepts_table_names_with_different_case():
+
+    schema_text = """
+    table name "Employee_tbl"
+    column names employee_id
+
+    table name employee_tbl
+    column names salary
+    """
+
+    result = parse_multi_table_schema(schema_text)
+
+    assert result == {
+        "tables": {
+            '"Employee_tbl"': ["employee_id"],
+            "employee_tbl": ["salary"],
+        }
+    }
+def test_parser_rejects_duplicate_unquoted_and_quoted_column_names():
+
+    raw_schema = """
+    table name employee_tbl
+    column names employee_id, "employee_id"
+    """
+
+    with pytest.raises(SchemaValidationError) as exc_info:
+        parse_multi_table_schema(raw_schema)
+
+    assert exc_info.value.code == "SCHEMA_DUPLICATE_COLUMN"
+def test_parser_treats_quoted_and_unquoted_columns_with_different_case_as_distinct():
+
+    raw_schema = """
+    table name employee_tbl
+    column names employee_id, "Employee_ID"
+    """
+
+    schema = parse_multi_table_schema(raw_schema)
+
+    assert schema["tables"]["employee_tbl"] == [
+        "employee_id",
+        '"Employee_ID"',
+    ]
+def test_build_database_schema_registry_preserves_all_tables():
+
+    schema = {
+        "tables": {
+            "product_tbl": ["prdno", "qty"],
+            "prdtab": ["prdno", "prdname"],
+            "factory_tbl": ["factno", "factname"],
+        }
+    }
+
+    result = build_database_schema_registry(schema)
+
+    assert list(result["tables"].keys()) == [
+        "product_tbl",
+        "prdtab",
+        "factory_tbl",
+    ]
+
+
+def test_build_database_schema_registry_preserves_column_metadata():
+
+    schema = {
+        "tables": {
+            "product_tbl": ["prdno", "qty"],
+        },
+        "column_metadata": {
+            "product_tbl": {
+                "qty": {
+                    "data_type": "DECIMAL",
+                    "precision": 11,
+                    "scale": 3,
+                    "nullable": False,
+                }
+            }
+        },
+        "indexes": {},
+    }
+
+    result = build_database_schema_registry(schema)
+
+    assert result["tables"]["product_tbl"]["columns"]["qty"] == {
+        "column_name": "qty",
+        "table_name": "product_tbl",
+        "metadata": {
+            "data_type": "DECIMAL",
+            "precision": 11,
+            "scale": 3,
+            "nullable": False,
+        },
+    }
+
+
+def test_build_database_schema_registry_preserves_indexes():
+
+    schema = {
+        "tables": {
+            "product_tbl": [
+                "stkcod",
+                "strndat",
+                "strnno",
+                "trn_type",
+            ]
+        },
+        "indexes": {
+            "product_tbl": [
+                {
+                    "name": "strn_stk_idx",
+                    "unique": True,
+                    "columns": [
+                        "stkcod",
+                        "strndat",
+                        "strnno",
+                        "trn_type",
+                    ],
+                }
+            ]
+        },
+    }
+
+    result = build_database_schema_registry(schema)
+
+    assert result["tables"]["product_tbl"]["indexes"] == [
+        {
+            "name": "strn_stk_idx",
+            "unique": True,
+            "columns": [
+                "stkcod",
+                "strndat",
+                "strnno",
+                "trn_type",
+            ],
+        }
+    ]
+
+
+def test_build_database_schema_registry_preserves_duplicate_columns():
+
+    schema = {
+        "tables": {
+            "product_tbl": ["prdno", "qty"],
+            "prdtab": ["prdno", "prdname"],
+        }
+    }
+
+    result = build_database_schema_registry(schema)
+
+    product_column = (
+        result["tables"]["product_tbl"]["columns"]["prdno"]
+    )
+
+    description_column = (
+        result["tables"]["prdtab"]["columns"]["prdno"]
+    )
+
+    assert product_column["table_name"] == "product_tbl"
+    assert description_column["table_name"] == "prdtab"
+
+
+def test_build_database_schema_registry_keeps_legacy_schema_compatible():
+
+    schema = {
+        "tables": {
+            "employee_tbl": [
+                "employee_id",
+                "salary",
+            ]
+        }
+    }
+
+    result = build_database_schema_registry(schema)
+
+    assert result["tables"]["employee_tbl"]["columns"]["salary"] == {
+        "column_name": "salary",
+        "table_name": "employee_tbl",
+        "metadata": {},
+    }
+
+    assert result["tables"]["employee_tbl"]["indexes"] == []
+
+
+def test_build_database_schema_registry_uses_independent_metadata():
+
+    schema = {
+        "tables": {
+            "product_tbl": ["qty"],
+        },
+        "column_metadata": {
+            "product_tbl": {
+                "qty": {
+                    "data_type": "DECIMAL",
+                    "details": {
+                        "precision": 11,
+                    },
+                }
+            }
+        },
+        "indexes": {
+            "product_tbl": [
+                {
+                    "name": "qty_idx",
+                    "unique": False,
+                    "columns": ["qty"],
+                }
+            ]
+        },
+    }
+
+    result = build_database_schema_registry(schema)
+
+    result["tables"]["product_tbl"]["columns"]["qty"][
+        "metadata"
+    ]["details"]["precision"] = 5
+
+    result["tables"]["product_tbl"]["indexes"][0][
+        "columns"
+    ].append("another_column")
+
+    assert (
+        schema["column_metadata"]["product_tbl"]["qty"]
+        ["details"]["precision"]
+        == 11
+    )
+
+    assert schema["indexes"]["product_tbl"][0]["columns"] == [
+        "qty"
+    ]
+
+def test_extract_date_columns_from_registry_uses_data_types():
+
+    registry = {
+        "tables": {
+            "product_tbl": {
+                "columns": {
+                    "event_dt": {
+                        "metadata": {
+                            "data_type": "DATE"
+                        }
+                    },
+                    "created_at": {
+                        "metadata": {
+                            "data_type": "DATETIME"
+                        }
+                    },
+                    "prod_date": {
+                        "metadata": {
+                            "data_type": "CHAR"
+                        }
+                    },
+                    "qty": {
+                        "metadata": {
+                            "data_type": "DECIMAL"
+                        }
+                    },
+                }
+            }
+        }
+    }
+
+    result = extract_date_columns_from_registry(
+        registry,
+        ["product_tbl"]
+    )
+
+    assert result == [
+        "event_dt",
+        "created_at",
+    ]
+
+
+def test_extract_date_columns_from_registry_ignores_unrequired_tables():
+
+    registry = {
+        "tables": {
+            "product_tbl": {
+                "columns": {
+                    "qty": {
+                        "metadata": {
+                            "data_type": "DECIMAL"
+                        }
+                    }
+                }
+            },
+            "history_tbl": {
+                "columns": {
+                    "created_at": {
+                        "metadata": {
+                            "data_type": "DATE"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    result = extract_date_columns_from_registry(
+        registry,
+        ["product_tbl"]
+    )
+
+    assert result == []
+
+
+def test_extract_date_columns_from_registry_supports_legacy_fallback():
+
+    registry = {
+        "tables": {
+            "product_tbl": {
+                "columns": {
+                    "prod_date": {
+                        "metadata": {}
+                    },
+                    "created_at": {
+                        "metadata": {}
+                    },
+                    "qty": {
+                        "metadata": {}
+                    }
+                }
+            }
+        }
+    }
+
+    result = extract_date_columns_from_registry(
+        registry,
+        ["product_tbl"]
+    )
+
+    assert result == [
+        "prod_date",
+        "created_at",
+    ]

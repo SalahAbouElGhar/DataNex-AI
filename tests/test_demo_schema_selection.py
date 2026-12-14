@@ -17,6 +17,7 @@ from reasoning.sql_reasoning import (
 )
 from compiler.query_ast import build_ast
 from compiler.ast_compiler import compile_sql_ast
+
 @pytest.mark.parametrize(
     ("prompt", "expected_schema"),
     [
@@ -48,7 +49,6 @@ def test_selected_demo_schema_exists():
     ):
         assert schema_name in DEMO_SCHEMAS
         assert DEMO_SCHEMAS[schema_name]["schema"].strip()
-
 
 def test_user_schema_takes_priority_over_demo_schema():
     user_schema = """
@@ -85,7 +85,6 @@ def test_generic_prompt_uses_default_demo_schema_when_fallback_enabled(
     )
 
     assert ai_engine.select_demo_schema("show records") == "sales_demo"
-
 
 def test_generic_prompt_returns_none_when_fallback_disabled(
     monkeypatch,
@@ -145,7 +144,6 @@ def test_hr_alias_comparison_works_through_query_plan():
         "value": 10000,
     } in query_plan["conditions"]
 
-
 def test_sales_alias_comparison_works_through_query_plan():
     schema = parse_multi_table_schema(
         DEMO_SCHEMAS["sales_demo"]["schema"]
@@ -162,7 +160,6 @@ def test_sales_alias_comparison_works_through_query_plan():
         "operator": ">",
         "value": 10000,
     } in query_plan["conditions"]
-
 
 def test_production_alias_comparison_works_through_query_plan():
     schema = parse_multi_table_schema(
@@ -181,7 +178,6 @@ def test_production_alias_comparison_works_through_query_plan():
         "value": 1000,
     } in query_plan["conditions"]
 
-
 def test_sales_query_plan_uses_measure_from_active_schema():
     schema = parse_multi_table_schema(
         DEMO_SCHEMAS["sales_demo"]["schema"]
@@ -195,7 +191,6 @@ def test_sales_query_plan_uses_measure_from_active_schema():
     assert "sales_amount" in query_plan["measures"]
     assert "sales_amt" not in query_plan["measures"]
 
-
 def test_production_query_plan_uses_measure_from_active_schema():
     schema = parse_multi_table_schema(
         DEMO_SCHEMAS["production_demo"]["schema"]
@@ -208,7 +203,6 @@ def test_production_query_plan_uses_measure_from_active_schema():
 
     assert "qty" in query_plan["measures"]
 
-
 def test_hr_query_plan_uses_measure_from_active_schema():
     schema = parse_multi_table_schema(
         DEMO_SCHEMAS["hr_demo"]["schema"]
@@ -220,8 +214,6 @@ def test_hr_query_plan_uses_measure_from_active_schema():
     )
 
     assert "salary" in query_plan["measures"]
-
-
 
 def compile_demo_sql(prompt, demo_name):
     schema = parse_multi_table_schema(
@@ -250,7 +242,6 @@ def test_sales_demo_sql_uses_actual_sales_column():
     assert "sales_amount" in sql
     assert "sales_amt" not in sql
 
-
 def test_production_demo_sql_uses_actual_quantity_column():
     query_plan, ast, sql = compile_demo_sql(
         "production report",
@@ -259,7 +250,6 @@ def test_production_demo_sql_uses_actual_quantity_column():
 
     assert "qty" in query_plan["measures"]
     assert "qty" in sql
-
 
 def test_hr_demo_sql_uses_actual_salary_column():
     query_plan, ast, sql = compile_demo_sql(
@@ -293,7 +283,6 @@ def test_sales_measure_mapping_works_without_generic_keywords(
 
     assert "sales_amount" in normalized_sql
     assert "sales_amt" not in normalized_sql
-
 
 def test_hr_measure_mapping_uses_custom_schema_column():
     schema = parse_multi_table_schema("""
@@ -338,7 +327,6 @@ department_name
 
     assert "monthly_comp" in sql.lower()
 
-
 def test_hr_unmatched_measure_is_not_invented():
     schema = parse_multi_table_schema("""
 table employee_tbl
@@ -371,9 +359,6 @@ department_name
     assert "salary" not in query_plan["measures"]
     assert "monthly_compensation" not in query_plan["measures"]
     assert query_plan["measures"] == []
-
-
-
 
 def test_unmapped_hr_measure_stops_before_ast(monkeypatch):
     session_id = "test_unmapped_hr_measure"
@@ -451,7 +436,6 @@ def test_get_session_creates_new_session():
     finally:
         ai_engine.sessions.pop(session_id, None)
 
-
 def test_get_session_returns_existing_session():
     session_id = "test_existing_session"
 
@@ -484,7 +468,6 @@ def test_get_session_returns_existing_session():
 )
 def test_extract_schema_from_prompt_detects_schema(prompt):
     assert ai_engine.extract_schema_from_prompt(prompt) == prompt
-
 
 @pytest.mark.parametrize(
     "prompt",
@@ -520,7 +503,6 @@ qty
     assert result is True
     assert session["user_schema"] == prompt
     assert session["history"] == []
-
 
 def test_save_user_schema_returns_false_without_changing_session():
     session = {
@@ -609,12 +591,13 @@ def test_ask_ai_returns_schema_required_without_active_schema(monkeypatch):
 
     finally:
         ai_engine.sessions.pop(session_id, None)
+
 def test_production_demo_schema_contains_factory_name():
     schema = parse_multi_table_schema(
         DEMO_SCHEMAS["production_demo"]["schema"]
     )
 
-    assert "factory_name" in schema["tables"]["prod_tbl"]
+    assert "factory_name" in schema["tables"]["factory_tbl"]
 
 def test_production_query_plan_resolves_factory_display_column():
     schema = parse_multi_table_schema(
@@ -650,6 +633,7 @@ def test_user_schema_without_factory_name_does_not_use_display_column():
     )
 
     assert query_plan["order_strategy"] is None
+
 def test_user_schema_without_factory_id_does_not_use_semantic_column():
 
     user_schema = """
@@ -668,6 +652,7 @@ def test_user_schema_without_factory_id_does_not_use_semantic_column():
     )
 
     assert query_plan["order_strategy"] is None
+
 def test_production_query_plan_orders_by_factory_semantic_column():
 
     query_plan, _, _ = compile_demo_sql(
@@ -680,6 +665,7 @@ def test_production_query_plan_orders_by_factory_semantic_column():
         "column": "factory_id",
         "direction": "ASC"
     }
+
 def test_production_query_plan_orders_by_factory_descending():
 
     query_plan, _, _ = compile_demo_sql(
@@ -692,3 +678,171 @@ def test_production_query_plan_orders_by_factory_descending():
         "column": "factory_id",
         "direction": "DESC"
     }
+
+def test_query_plan_preserves_column_registry(monkeypatch):
+    schema = parse_multi_table_schema("""
+table employee_tbl
+columns
+employee_id
+department_id
+salary
+
+table department_tbl
+columns
+department_id
+department_name
+""")
+
+    monkeypatch.setattr(
+        "reasoning.sql_reasoning.resolve_required_tables",
+        lambda prompt, schema: [
+            "employee_tbl",
+            "department_tbl",
+        ],
+    )
+
+    query_plan = build_query_plan(
+        "salary report",
+        schema,
+    )
+
+    registry = query_plan["column_registry"]
+
+    assert "employee_tbl" in registry
+    assert "department_tbl" in registry
+
+def test_informix_decimal_measure_allows_sum(monkeypatch):
+    session_id = "test_informix_decimal_measure"
+
+    schema_text = """
+TABLE prod_tbl
+(
+    factory_id CHAR(2),
+    prod_id CHAR(33),
+    prod_date DATE,
+    qty DECIMAL(11,3)
+)
+
+TABLE prod_desc
+(
+    prod_id CHAR(33),
+    prod_name CHAR(130)
+)
+
+TABLE factory_tbl
+(
+    factory_id CHAR(2),
+    factory_name CHAR(130)
+)
+"""
+
+    ai_engine.sessions.pop(session_id, None)
+
+    session = ai_engine.get_session(session_id)
+    session["user_schema"] = schema_text
+
+    try:
+        result = ai_engine.ask_ai(
+            "total production",
+            session_id,
+        )
+
+        assert result.status == ResultStatus.SUCCESS
+        assert result.code == "SQL_COMPILED"
+        assert result.data["sql"]
+
+    finally:
+        ai_engine.sessions.pop(session_id, None)
+
+def test_informix_char_measure_rejects_sum(monkeypatch):
+    session_id = "test_informix_char_measure"
+
+    schema_text = """
+TABLE prod_tbl
+(
+    factory_id CHAR(2),
+    prod_id CHAR(33),
+    prod_date DATE,
+    qty CHAR(10)
+)
+
+TABLE prod_desc
+(
+    prod_id CHAR(33),
+    prod_name CHAR(130)
+)
+
+TABLE factory_tbl
+(
+    factory_id CHAR(2),
+    factory_name CHAR(130)
+)
+"""
+
+    ai_engine.sessions.pop(session_id, None)
+
+    session = ai_engine.get_session(session_id)
+    session["user_schema"] = schema_text
+
+    def fail_if_called(*args, **kwargs):
+        pytest.fail(
+            "AST/SQL processing must not continue "
+            "when SUM is incompatible with CHAR"
+        )
+
+    monkeypatch.setattr(ai_engine, "build_ast", fail_if_called)
+    monkeypatch.setattr(ai_engine, "compile_sql_ast", fail_if_called)
+
+    try:
+        result = ai_engine.ask_ai(
+            "total production",
+            session_id,
+        )
+
+        assert result.status == ResultStatus.FAILURE
+        assert result.stage == "query_plan_validation"
+        assert result.code == "MEASURE_AGGREGATION_INCOMPATIBLE"
+        assert result.message
+
+    finally:
+        ai_engine.sessions.pop(session_id, None)
+
+def test_legacy_schema_without_type_metadata_allows_sum():
+    session_id = "test_legacy_schema_without_metadata"
+
+    schema_text = """
+table prod_tbl
+columns
+factory_id
+prod_id
+prod_date
+qty
+
+table prod_desc
+columns
+prod_id
+prod_name
+
+table factory_tbl
+columns
+factory_id
+factory_name
+"""
+
+    ai_engine.sessions.pop(session_id, None)
+
+    session = ai_engine.get_session(session_id)
+    session["user_schema"] = schema_text
+
+    try:
+        result = ai_engine.ask_ai(
+            "total production",
+            session_id,
+        )
+
+        assert result.status == ResultStatus.SUCCESS
+        assert result.code == "SQL_COMPILED"
+        assert result.data["sql"]
+
+    finally:
+        ai_engine.sessions.pop(session_id, None)

@@ -1,3 +1,4 @@
+# validators/validators.py
 import re
 from core.messages import get_message
 from core.sql_rules import (
@@ -78,6 +79,71 @@ def validate_query_plan(query_plan):
                 "Resolved measure column must be present in 'measures'"
             )
 
+        # --------------------------------------------
+    # Validate measure aggregation compatibility
+    # --------------------------------------------
+
+    if "measure_validation" in query_plan:
+
+        measure_validation = query_plan.get(
+            "measure_validation"
+        )
+
+        if not isinstance(measure_validation, dict):
+
+            errors.append("MEASURE_VALIDATION_INVALID")
+
+        else:
+
+            status = measure_validation.get("status")
+            is_valid = measure_validation.get("is_valid")
+
+            if isinstance(status, str):
+                status = status.strip().upper()
+
+            accepted_statuses = {
+                "VALID",
+                "UNKNOWN_METADATA",
+                "NOT_APPLICABLE",
+            }
+
+            rejected_statuses = {
+                "INCOMPATIBLE_TYPE":
+                    "MEASURE_AGGREGATION_INCOMPATIBLE",
+
+                "AMBIGUOUS_COLUMN":
+                    "MEASURE_COLUMN_AMBIGUOUS",
+
+                "COLUMN_NOT_FOUND":
+                    "MEASURE_COLUMN_NOT_FOUND",
+
+                "UNSUPPORTED_AGGREGATION":
+                    "MEASURE_AGGREGATION_UNSUPPORTED",
+            }
+
+            if status in accepted_statuses:
+
+                if is_valid is not True:
+                    errors.append(
+                        "MEASURE_VALIDATION_INVALID"
+                    )
+
+            elif status in rejected_statuses:
+
+                if is_valid is not False:
+                    errors.append(
+                        "MEASURE_VALIDATION_INVALID"
+                    )
+                else:
+                    errors.append(
+                        rejected_statuses[status]
+                    )
+
+            else:
+
+                errors.append(
+                    "MEASURE_VALIDATION_INVALID"
+                )
     aggregation_function = query_plan.get("aggregation_function")
     count_target = query_plan.get("count_target")
 

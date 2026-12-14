@@ -162,41 +162,44 @@ ORDERING_DIRECTIONS = {
 
 def detect_prompt_language(prompt, default_language="ar"):
     """
-    Detect the dominant language of a user prompt.
+    Detect the dominant language based on word counts.
 
     Returns:
         "ar" for Arabic
         "en" for English
 
-    Prompts without detectable alphabetic text use the
-    configured default language. Arabic wins ties to preserve
-    the current Arabic-first application behavior.
+    Arabic wins ties to preserve Arabic-first behavior.
     """
 
     if not isinstance(prompt, str) or not prompt.strip():
         return default_language
 
-    arabic_letters = sum(
+    words = prompt.split()
+
+    arabic_words = sum(
         1
-        for char in prompt
-        if char.isalpha()
-        and (
+        for word in words
+        if any(
             "\u0600" <= char <= "\u06FF"
             or "\u0750" <= char <= "\u077F"
             or "\u08A0" <= char <= "\u08FF"
+            for char in word
         )
     )
 
-    latin_letters = sum(
+    english_words = sum(
         1
-        for char in prompt
-        if char.isascii() and char.isalpha()
+        for word in words
+        if any(
+            char.isascii() and char.isalpha()
+            for char in word
+        )
     )
 
-    if arabic_letters == 0 and latin_letters == 0:
+    if arabic_words == 0 and english_words == 0:
         return default_language
 
-    if arabic_letters >= latin_letters and arabic_letters > 0:
+    if arabic_words >= english_words:
         return "ar"
 
     return "en"

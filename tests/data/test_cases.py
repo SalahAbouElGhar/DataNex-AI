@@ -1,3 +1,4 @@
+# tests/data/test_cases.py
 from tests.data.test_fixtures import (
     TEST_SALES_SCHEMA,
     TEST_PRODUCTION_SCHEMA,
@@ -666,7 +667,15 @@ ORDER BY
 
             "from": "prod_tbl",
 
-            "joins": [],
+            'joins': [
+                    {
+                        'join_type': 'INNER',
+                        'left_table': 'prod_tbl',
+                        'right_table': 'factory_tbl',
+                        'left_column': 'factory_id',
+                        'right_column': 'factory_id'
+                    }
+                ],
 
             "where": [],
 
@@ -694,16 +703,19 @@ ORDER BY
     "expected": {
         "sql": """
 SELECT
-  pt.factory_name,
+  ft.factory_name,
   SUM(pt.qty) AS total_qty
 
 FROM prod_tbl pt
 
+INNER JOIN factory_tbl ft
+    ON pt.factory_id = ft.factory_id
+
 GROUP BY
-  pt.factory_name
+  ft.factory_name
 
 ORDER BY
-  pt.factory_name ASC
+  ft.factory_name ASC
 """.strip()
     }
 },

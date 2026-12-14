@@ -1,3 +1,4 @@
+# tests/test_pipeline_integrity.py
 import pytest
 
 import ai.ai_engine as ai_engine
@@ -435,4 +436,93 @@ def test_sql_validation_failure_returns_failure(monkeypatch):
     assert result.status == ResultStatus.FAILURE
     assert result.stage == "sql_validation"
     assert result.code == "SQL_VALIDATION_FAILED"
+    assert result.data is None
+
+def test_measure_aggregation_incompatibility_stops_pipeline(monkeypatch):
+
+    session = {
+        "history": [],
+        "user_schema": None,
+    }
+
+    query_plan = {
+        "has_aggregation": True,
+        "aggregation_function": "SUM",
+        "dimensions": [],
+        "measures": ["qty"],
+        "required_tables": ["prod_tbl"],
+        "join_plan": {
+            "joins": [],
+        },
+        "measure_validation": {
+            "status": "INCOMPATIBLE_TYPE",
+            "is_valid": False,
+            "column_name": "qty",
+            "table_name": "prod_tbl",
+            "data_type": "CHAR",
+            "aggregation_function": "SUM",
+            "metadata_available": True,
+            "reason": "AGGREGATION_REQUIRES_NUMERIC_OR_INTERVAL",
+        },
+    }
+
+    monkeypatch.setattr(
+        ai_engine,
+        "get_session",
+        lambda session_id: session,
+    )
+
+    monkeypatch.setattr(
+        ai_engine,
+        "validate_prompt",
+        lambda prompt, language="ar": None,
+    )
+
+    monkeypatch.setattr(
+        ai_engine,
+        "save_user_schema",
+        lambda session, prompt: False,
+    )
+
+    monkeypatch.setattr(
+        ai_engine,
+        "create_query_plan",
+        lambda session, prompt: (
+            {"tables": {"prod_tbl": ["qty"]}},
+            query_plan,
+        ),
+    )
+
+    def unexpected_build_ast(*args, **kwargs):
+        pytest.fail(
+            "build_ast must not run after measure validation failure"
+        )
+
+    def unexpected_compile_sql(*args, **kwargs):
+        pytest.fail(
+            "SQL compilation must not run after measure validation failure"
+        )
+
+    monkeypatch.setattr(
+        ai_engine,
+        "build_ast",
+        unexpected_build_ast,
+    )
+
+    monkeypatch.setattr(
+        ai_engine,
+        "compile_sql_ast",
+        unexpected_compile_sql,
+    )
+
+    result = ai_engine.ask_ai(
+        "total production by factory",
+        "test-measure-validation-session",
+    )
+
+    assert isinstance(result, StructuredResult)
+    assert result.status == ResultStatus.FAILURE
+    assert result.stage == "query_plan_validation"
+    assert result.code == "MEASURE_AGGREGATION_INCOMPATIBLE"
+    assert result.message
     assert result.data is None

@@ -248,6 +248,7 @@ def test_resolve_requested_measure_returns_none_when_unmatched():
     )
 
     assert result is None
+
 def test_resolve_requested_measure_returns_none_for_empty_knowledge():
     result = resolve_requested_measure(
         prompt="show production",
@@ -357,3 +358,61 @@ def test_resolve_measure_column_matches_case_insensitively():
     )
 
     assert result == "MONTHLY_COMP"
+
+def test_resolve_measure_column_prefers_configured_column():
+
+    result = resolve_measure_column(
+        measure_name="sales",
+        columns=[
+            "sales_amount",
+            "sales_amt",
+        ],
+        domain_config={
+            "measures": {
+                "sales": "sales_amt",
+            }
+        },
+        domain_name="sales",
+    )
+
+    assert result == "sales_amt"
+
+def test_resolve_measure_column_uses_central_candidates():
+
+    result = resolve_measure_column(
+        measure_name="sales",
+        columns=[
+            "sales_amount",
+            "sales_amt",
+        ],
+        domain_config=None,
+        domain_name="sales",
+    )
+
+    assert result == "sales_amt"
+
+def test_resolve_measure_column_does_not_use_candidates_from_other_domains():
+
+    result = resolve_measure_column(
+        measure_name="sales",
+        columns=[
+            "qty",
+            "quantity",
+            "production_qty",
+        ],
+        domain_config=None,
+        domain_name="production",
+    )
+
+    assert result is None
+
+def test_resolve_measure_column_handles_missing_measures_config():
+
+    result = resolve_measure_column(
+        measure_name="sales",
+        columns=["sales_amt"],
+        domain_config={},
+        domain_name="sales",
+    )
+
+    assert result == "sales_amt"
